@@ -11,15 +11,14 @@ from __future__ import annotations
 import logging
 import socket
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Protocol
+from typing import Protocol
 from uuid import uuid4
 
 from sqlalchemy import desc, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 from engineering_guru.domain.models import TaskData, TaskState
 from engineering_guru.persistence.journal import append_event
