@@ -90,6 +90,8 @@ def _parser() -> argparse.ArgumentParser:
 def _serialize(value):
     if isinstance(value, list):
         return [_serialize(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _serialize(item) for key, item in value.items()}
     if hasattr(value, "model_dump"):
         return value.model_dump(mode="json")
     return value
@@ -190,7 +192,9 @@ def main() -> None:
             return
         with factory() as session:
             if args.command == "project" and args.project_command == "create":
-                result = create_project(session, args.name, args.repository)
+                profile = GitRepositoryReader().inspect(args.repository)
+                project = create_project(session, args.name, args.repository)
+                result = {"project": project, "profile": profile}
             elif args.command == "project" and args.project_command == "list":
                 result = list_projects(session)
             elif args.command == "project" and args.project_command == "inspect":
