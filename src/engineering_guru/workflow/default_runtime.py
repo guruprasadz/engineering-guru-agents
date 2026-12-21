@@ -1,0 +1,393 @@
+"""Built-in, repository-agnostic runtime for autonomous engineering tasks.
+
+The runtime uses generic repository profiling, bounded source context, structured
+model agents, isolated worktrees, operator-allowlisted verification commands, and
+policy-governed GitHub PR delivery. It never loads code from a customer repository.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import sessionmaker
+
+from engineering_guru.agents.contracts import (
+    ImplementationProposal,
+    RepositoryAnalysis,
+    RequirementsSpecification,
+)
+from engineering_guru.agents.implementation import ImplementationAgent
+from engineering_guru.agents.requirements_analyst import RequirementsAnalystAgent
+from engineering_guru.agents.verifier import VerificationAgent
+from engineering_guru.artifacts.store import FileSystemArtifactStore
+from engineering_guru.context.builder import ContextBudget, ContextItem, build_context
+from engineering_guru.delivery.github import (
+    GitBranchPusher,
+    GitHubApiClient,
+    GitHubDeliveryService,
+)
+from engineering_guru.domain.models import TaskData
+from engineering_guru.execution.docker import DockerExecutionProvider
+from engineering_guru.execution.workspace_runner import WorkspaceExecutionAdapter
+from engineering_guru.models.bootstrap import build_model_gateway
+from engineering_guru.models.contracts import (
+    DataClassification,
+    MessageRole,
+    ModelMessage,
+    ModelRequest,
+    ModelRequirements,
+)
+from engineering_guru.persistence.database import create_database_engine, create_session_factory
+from engineering_guru.policy.engine import PolicyEngine
+from engineering_guru.repository.analyzer import is_sensitive_path
+from engineering_guru.repository.git import GitRepositoryReader
+from engineering_guru.repository.models import RepositoryProfile
+from engineering_guru.application.services import get_project
+from engineering_guru.workflow.pipeline import PipelineServices
+from engineering_guru.workflow.runtime import build_pipeline_worker
+from engineering_guru.workspaces.manager import WorkspaceHandle, WorkspaceManager
+
+
+class CodeReviewReport(BaseModel):
+    """Independent review result; review is evidence-based and cannot run tools."""
+
+    model_config = ConfigDict(frozen=True)
+    approved: bool
+    findings: tuple[str, ...] = ()
+    risks: tuple[str, ...] = ()
+    summary: str = Field(min_length=1, max_length=4000)
+
+
+def _required(name: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise ValueError(f"Missing required default-runtime configuration: {name}.")
+    if "\n" in value or "\r" in value or "\0" in value:
+        raise ValueError(f"Invalid control character in {name}.")
+    return value
+
+
+def _git(args: list[str], *, cwd: Path | None = None, timeout: int = 120) -> str:
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": os.environ.get("HOME", "/tmp"),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_LFS_SKIP_SMUDGE": "1",
+        "GIT_OPTIONAL_LOCKS": "0",
+        "LANG": "C.UTF-8",
+    }
+    try:
+        result = subprocess.run(
+            ["git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=never", *args],
+            cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError("Repository Git operation failed or exceeded its time limit.") from exc
+    if result.returncode:
+        raise RuntimeError("Repository Git operation failed: " +
+                           result.stderr.decode("utf-8", errors="replace")[-1200:])
+    return result.stdout.decode("utf-8", errors="replace").strip()
+
+
+def _repository_name(url: str) -> str:
+    from urllib.parse import urlsplit
+
+    safe = GitRepositoryReader._validate_url(url)
+    parsed = urlsplit(safe)
+    parts = [part for part in parsed.path.strip("/").split("/") if part]
+    if len(parts) < 2:
+        raise ValueError("Repository URL must identify an owner and repository.")
+    owner, name = parts[0], parts[1]
+    if name.endswith(".git"):
+        name = name[:-4]
+    if not owner or not name:
+        raise ValueError("Repository URL must identify an owner and repository.")
+    return f"{owner}/{name}"
+
+
+class DefaultRuntime:
+    """Create the same generic PipelineServices composition for every project."""
+
+    def __init__(self, session_factory: sessionmaker, *, env: dict[str, str] | None = None) -> None:
+        self.sessions = session_factory
+        self.env = os.environ if env is None else env
+        _registry, self.gateway = build_model_gateway(self.env)
+        self.reader = GitRepositoryReader()
+        self.analyst = None
+        self.requirements_agent = None
+        self.implementation_agent = None
+        self.verifier = None
+        self.review_agent = None
+        self.policy = PolicyEngine()
+        self.github_token = self.env.get("GITHUB_TOKEN", "").strip()
+        self.actor = self.env.get("EGA_POLICY_ACTOR", "engineering-guru-worker").strip()
+        self.base_branch = self.env.get("EGA_GITHUB_BASE_BRANCH", "main").strip()
+        if not self.actor:
+            raise ValueError("EGA_POLICY_ACTOR must not be empty.")
+        self.execution_image = _required("EGA_EXECUTION_IMAGE")
+        self.verification_commands = self._commands()
+        allowed_images = {self.execution_image}
+        self.execution = DockerExecutionProvider(allowed_images=allowed_images)
+        self.artifacts = FileSystemArtifactStore(
+            self.env.get("EGA_ARTIFACT_DIR", str(Path.home() / ".engineering-guru" / "artifacts"))
+        )
+        data_dir = Path(self.env.get("EGA_DATA_DIR", Path.home() / ".engineering-guru"))
+        self.repository_cache = Path(
+            self.env.get("EGA_REPOSITORY_CACHE", str(data_dir / "repositories"))
+        ).expanduser().resolve()
+        self.repository_cache.mkdir(parents=True, exist_ok=True)
+        self.workspaces = WorkspaceManager(
+            self.env.get("EGA_WORKSPACE_DIR", str(data_dir / "workspaces")),
+            self.env.get("EGA_CHECKPOINT_DIR", str(data_dir / "checkpoints")),
+            self.artifacts,
+        )
+        self.workspace_execution = WorkspaceExecutionAdapter(
+            self.workspaces, self.execution, image=self.execution_image,
+        )
+
+    @staticmethod
+    def _commands() -> tuple[tuple[str, ...], ...]:
+        raw = _required("EGA_VERIFICATION_COMMANDS")
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError("EGA_VERIFICATION_COMMANDS must be JSON: an array of argv arrays.") from exc
+        if not isinstance(parsed, list) or not parsed:
+            raise ValueError("At least one operator-approved verification command is required.")
+        commands: list[tuple[str, ...]] = []
+        for command in parsed:
+            if (not isinstance(command, list) or not command or
+                    any(not isinstance(part, str) or not part.strip() for part in command)):
+                raise ValueError("Each verification command must be a non-empty argv array of strings.")
+            commands.append(tuple(command))
+        return tuple(commands)
+
+    def _agents(self) -> None:
+        if self.implementation_agent is not None:
+            return
+        classification = DataClassification(
+            self.env.get("EGA_REPOSITORY_DATA_CLASSIFICATION", "internal").lower()
+        )
+        self.analyst = __import__(
+            "engineering_guru.agents.repository_analyst", fromlist=["RepositoryAnalystAgent"]
+        ).RepositoryAnalystAgent(self.gateway, data_classification=classification)
+        self.requirements_agent = RequirementsAnalystAgent(
+            self.gateway, data_classification=classification,
+        )
+        self.implementation_agent = ImplementationAgent(
+            self.gateway, data_classification=classification,
+        )
+        self.verifier = VerificationAgent(self.gateway, data_classification=classification)
+
+    def _project_repository(self, task: TaskData) -> tuple[str, Path, RepositoryProfile]:
+        with self.sessions() as session:
+            project = get_project(session, task.project_id)
+        repository = _repository_name(project.repository_url)
+        profile = self.reader.inspect(project.repository_url)
+        destination = self.repository_cache / task.project_id
+        if not destination.exists():
+            _git([
+                "clone", "--no-checkout", "--depth", "1", "--single-branch",
+                "--no-tags", "--", project.repository_url, str(destination),
+            ])
+        if destination.is_symlink() or not destination.is_dir():
+            raise RuntimeError("Cached repository path is not a safe directory.")
+        origin = _git(["remote", "get-url", "origin"], cwd=destination)
+        if origin != project.repository_url:
+            raise RuntimeError("Cached repository origin does not match the registered project.")
+        current = _git(["rev-parse", "HEAD"], cwd=destination)
+        if current != profile.commit_sha:
+            _git(["fetch", "--depth", "1", "origin", profile.commit_sha], cwd=destination)
+            _git(["checkout", "--detach", profile.commit_sha], cwd=destination)
+        if _git(["rev-parse", "HEAD"], cwd=destination) != profile.commit_sha:
+            raise RuntimeError("Repository checkout does not match the pinned inspection profile.")
+        return repository, destination, profile
+
+    @staticmethod
+    def _source_context(root: Path, profile: RepositoryProfile) -> str:
+        items: list[ContextItem] = []
+        total_bytes = 0
+        for relative in profile.file_paths:
+            if is_sensitive_path(relative):
+                continue
+            path = root / relative
+            try:
+                if path.is_symlink() or not path.is_file():
+                    continue
+                size = path.stat().st_size
+                if size > 24_000 or total_bytes + size > 320_000:
+                    continue
+                content = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if "\0" in content:
+                continue
+            total_bytes += size
+            items.append(ContextItem(
+                key=f"source:{relative}", content=f"FILE: {relative}\n{content}",
+            ))
+        bundle = build_context(
+            items,
+            ContextBudget(total_tokens=16_384, output_reserve_tokens=4096, safety_margin_tokens=1024),
+        )
+        return "\n\n".join(item.content for item in bundle.items)
+
+    def services(self) -> PipelineServices:
+        self._agents()
+
+        def implement(task: TaskData, guard: object, context: object) -> dict[str, Any]:
+            guard.assert_owned()
+            repository, checkout, profile = self._project_repository(task)
+            analysis = self.analyst.run(profile, task_id=task.id)
+            requirements = self.requirements_agent.run(
+                task.objective, analysis, task_id=task.id,
+            )
+            source_context = self._source_context(checkout, profile)
+            if not source_context:
+                raise RuntimeError("No safe, bounded source files were available for implementation.")
+            proposal = self.implementation_agent.run(
+                task.objective, requirements, analysis, source_context, task_id=task.id,
+            )
+            guard.assert_owned()
+            try:
+                checkpoint = self.workspaces.recover(task.id)
+                workspace = WorkspaceHandle(
+                    task_id=task.id, repository_path=Path(checkpoint.repository_path),
+                    workspace_path=Path(checkpoint.workspace_path), branch=checkpoint.branch,
+                    base_commit=checkpoint.head_commit,
+                )
+            except Exception:
+                workspace = self.workspaces.create(checkout, task.id, base_ref=profile.commit_sha)
+                self.workspace_execution.apply_proposal(workspace, proposal)
+                self.workspaces.checkpoint(workspace)
+            return {
+                "repository": repository, "profile_commit": profile.commit_sha,
+                "analysis": analysis.model_dump(mode="json"),
+                "requirements": requirements.model_dump(mode="json"),
+                "proposal": proposal.model_dump(mode="json"),
+                "workspace": workspace.model_dump(mode="json"),
+            }
+
+        def verify(task: TaskData, guard: object, context: object) -> dict[str, Any]:
+            implementation = context.previous_results.get("implementation")
+            if not implementation:
+                raise RuntimeError("Verification requires a durable implementation result.")
+            proposal = ImplementationProposal.model_validate(implementation["proposal"])
+            requirements = RequirementsSpecification.model_validate(implementation["requirements"])
+            workspace = WorkspaceHandle.model_validate(implementation["workspace"])
+            commands = self.workspace_execution.verify(
+                workspace, task.id, self.verification_commands, lease_guard=guard,
+            )
+            report = self.verifier.run(requirements, proposal, commands, task_id=task.id)
+            passed = report.passed and all(item.exit_code == 0 for item in commands)
+            return {
+                "passed": passed,
+                "report": report.model_dump(mode="json"),
+                "commands": [item.model_dump(mode="json") for item in commands],
+            }
+
+        def review(task: TaskData, guard: object, context: object) -> dict[str, Any]:
+            implementation = context.previous_results.get("implementation")
+            verification = context.previous_results.get("verification")
+            if not implementation or not verification or verification.get("passed") is not True:
+                return {"approved": False, "findings": ["Independent verification did not pass."]}
+            guard.assert_owned()
+            proposal = ImplementationProposal.model_validate(implementation["proposal"])
+            requirements = RequirementsSpecification.model_validate(implementation["requirements"])
+            workspace = WorkspaceHandle.model_validate(implementation["workspace"])
+            diff = _git(["diff", "--no-ext-diff", "--no-textconv", "HEAD"], cwd=workspace.workspace_path)
+            if len(diff) > 80_000:
+                diff = diff[:80_000] + "\n[diff truncated]"
+            request = ModelRequest(
+                request_id=str(uuid4()), task_id=task.id, purpose="independent_code_review",
+                messages=(
+                    ModelMessage(
+                        role=MessageRole.SYSTEM,
+                        content=(
+                            "You are an independent senior code reviewer. Review the proposed changes "
+                            "and verification evidence. Look for correctness, security, maintainability, "
+                            "regressions, missing edge cases, and test gaps. Do not claim to run tools. "
+                            "Do not approve if verification failed or material risks remain. Return only "
+                            "JSON matching CodeReviewReport."
+                        ),
+                    ),
+                    ModelMessage(
+                        role=MessageRole.USER,
+                        content=(
+                            f"Objective: {task.objective}\nRequirements: {requirements.model_dump_json()}\n"
+                            f"Proposal: {proposal.model_dump_json()}\nVerification: "
+                            f"{json.dumps(verification, sort_keys=True)}\nDiff:\n{diff}"
+                        ),
+                    ),
+                ),
+                requirements=ModelRequirements(
+                    minimum_context_tokens=8192, structured_output=True,
+                    data_classification=DataClassification(
+                        self.env.get("EGA_REPOSITORY_DATA_CLASSIFICATION", "internal").lower()
+                    ),
+                ),
+                temperature=0.0, response_schema_name="CodeReviewReport",
+            )
+            response, _record = self.gateway.invoke(request)
+            report = self.gateway.validate_structured_response(response, CodeReviewReport)
+            approved = report.approved and not report.findings and verification.get("passed") is True
+            return {
+                "approved": approved, "summary": report.summary,
+                "findings": list(report.findings), "risks": list(report.risks),
+            }
+
+        def delivery_authorized(task: TaskData, guard: object) -> bool:
+            guard.assert_owned()
+            approved = {
+                item.strip() for item in self.env.get("EGA_DELIVERY_APPROVED_TASK_IDS", "").split(",")
+                if item.strip()
+            }
+            return task.id in approved
+
+        def deliver(task: TaskData, guard: object, context: object) -> dict[str, Any]:
+            if not self.github_token:
+                raise ValueError("GITHUB_TOKEN is required after explicit delivery approval.")
+            implementation = context.previous_results.get("implementation")
+            if not implementation:
+                raise RuntimeError("Delivery requires a durable implementation result.")
+            workspace = WorkspaceHandle.model_validate(implementation["workspace"])
+            repository = implementation["repository"]
+            guard.assert_owned()
+            client = GitHubApiClient(self.github_token)
+            service = GitHubDeliveryService(
+                client, self.policy, pusher=GitBranchPusher(), lease_guard=guard,
+            )
+            with self.sessions() as session:
+                result = service.push_and_create_pull_request(
+                    session, workspace=str(workspace.workspace_path),
+                    repository=repository, task_id=task.id, branch=workspace.branch,
+                    base=self.base_branch, title=f"Engineering Guru: {task.objective[:180]}",
+                    body=(
+                        "## Summary\n\nAutomated implementation proposal.\n\n"
+                        f"{implementation['proposal']['summary']}\n\n"
+                        "## Verification\n\n"
+                        "Verification commands and independent review passed in the Engineering Guru pipeline."
+                    ),
+                    actor=self.actor, token=self.github_token,
+                )
+            return {
+                "repository": repository, "branch": workspace.branch,
+                "pull_request_number": result.get("number"),
+                "pull_request_url": result.get("html_url"),
+            }
+
+        return PipelineServices(implement, verify, review, deliver, delivery_authorized)
+
+
+def build_default_worker(session_factory: sessionmaker, config: object):
+    """Build the built-in worker; configuration errors fail before polling begins."""
+    runtime = DefaultRuntime(session_factory)
+    return build_pipeline_worker(session_factory, runtime.services(), config)
