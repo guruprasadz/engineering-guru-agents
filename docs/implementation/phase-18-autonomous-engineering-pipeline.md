@@ -10,8 +10,8 @@ Connect the worker runtime to a resumable implementation, verification, review, 
 - A worker invokes `AutonomousEngineeringPipeline.run(task, lease_guard)`.
 - The pipeline advances through IMPLEMENTING, VERIFYING, and REVIEWING.
 - Verification failures may return to IMPLEMENTING for a bounded number of correction cycles (0–5).
-- A successful independent review moves the task to BLOCKED and records a durable review approval event.
-- Delivery requires a separate `delivery_authorized(task, lease_guard)` decision. Only then can the task enter DELIVERING and invoke the delivery adapter.
+- A successful independent review records a durable approval event and leaves the task in REVIEWING until separate delivery authorization is granted.
+- Delivery requires a separate `delivery_authorized(task, lease_guard)` decision. Only then can the task enter DELIVERING and invoke the delivery adapter. REVIEWING remains worker-claimable while approval is pending.
 - Successful delivery transitions the task to COMPLETED. Failed callbacks propagate to the worker retry policy.
 
 ## Durable recovery and idempotency

@@ -46,8 +46,7 @@ class AutonomousEngineeringPipeline:
     """Run implementation through delivery with durable checkpoints and approval gates.
 
     Discovery/specification/planning remain explicit human- or product-driven phases.
-    This pipeline starts only from READY (or a BLOCKED task whose journal proves that
-    review was approved and whose delivery approval is now available).
+    This pipeline starts from READY and remains REVIEWING while it waits for separate delivery approval.
     """
 
     _STAGES = ("implementation", "verification", "review", "delivery")
@@ -215,24 +214,11 @@ class AutonomousEngineeringPipeline:
                     idempotency_key=f"pipeline:{task.id}:review-approval",
                 )
                 session.commit()
-            current = self._transition(
-                current, TaskState.BLOCKED,
-                "Review passed; awaiting a separate delivery approval",
-            )
-            return PipelineOutcome(
-                task.id, current.state, self._completed(self._snapshot(task.id)[1]),
-                "awaiting_delivery_approval",
-            )
-
-        if current.state == TaskState.BLOCKED:
-            events = self._snapshot(task.id)[1]
-            review_approved = any(e.event_type == "pipeline_review_approved" for e in events)
-            if not review_approved:
-                return PipelineOutcome(task.id, current.state, self._completed(events), "approval_or_review_required")
             guard.assert_owned()
             if not self._services.delivery_authorized(current, guard):
                 return PipelineOutcome(
-                    task.id, current.state, self._completed(events), "awaiting_delivery_approval",
+                    task.id, current.state, self._completed(self._snapshot(task.id)[1]),
+                    "awaiting_delivery_approval",
                 )
             current = self._transition(current, TaskState.DELIVERING, "Separate delivery approval granted")
 

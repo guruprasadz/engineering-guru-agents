@@ -55,7 +55,7 @@ def test_pipeline_requires_separate_delivery_approval(database):
     task, calls = ready_task(database), []
     pipeline = AutonomousEngineeringPipeline(database, make_services(calls, authorized=True))
     first = pipeline.run(task, Guard())
-    assert first.state == TaskState.BLOCKED
+    assert first.state == TaskState.REVIEWING
     assert first.blocked_reason == "awaiting_delivery_approval"
     with database() as session:
         persisted = get_task(session, task.id)
@@ -72,7 +72,7 @@ def test_pipeline_recovers_without_repeating_completed_stages(database):
     with database() as session:
         persisted = get_task(session, task.id)
     second = pipeline.run(persisted, Guard())
-    assert second.state == TaskState.BLOCKED
+    assert second.state == TaskState.REVIEWING
     assert [name for name, _ in calls] == ["implement", "verify", "review"]
 
 
@@ -93,7 +93,7 @@ def test_pipeline_allows_one_bounded_verification_correction(database):
     with database() as session:
         persisted = get_task(session, task.id)
     second = pipeline.run(persisted, Guard())
-    assert second.state == TaskState.BLOCKED
+    assert second.state == TaskState.REVIEWING
     assert second.blocked_reason == "awaiting_delivery_approval"
     assert [name for name, _ in calls].count("implement") == 2
     assert [name for name, _ in calls].count("verify") == 2
