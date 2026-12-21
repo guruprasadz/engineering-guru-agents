@@ -5,7 +5,6 @@ from engineering_guru.models.contracts import (
     ModelRequirements,
     ModelSelection,
     NoEligibleModelError,
-    estimated_max_cost,
 )
 from engineering_guru.models.registry import ModelProviderRegistry
 
