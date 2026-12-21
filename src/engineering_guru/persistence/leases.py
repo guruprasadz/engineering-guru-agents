@@ -131,11 +131,13 @@ def acquire_lease(
             heartbeat_at=current_time,
             expires_at=expires_at,
         )
+        .execution_options(synchronize_session=False)
     )
     if result.rowcount != 1:
         session.rollback()
         raise LeaseHeldError("Task lease changed concurrently; retry acquisition.")
     session.commit()
+    session.expire_all()
     refreshed = session.scalar(select(LeaseRow).where(LeaseRow.task_id == task_id))
     return _lease_from_record(refreshed)
 
@@ -164,11 +166,13 @@ def heartbeat_lease(
             LeaseRow.expires_at > current_time,
         )
         .values(heartbeat_at=current_time, expires_at=current_time + ttl)
+        .execution_options(synchronize_session=False)
     )
     if result.rowcount != 1:
         session.rollback()
         raise LeaseLostError("Cannot heartbeat: task lease is expired or ownership token is stale.")
     session.commit()
+    session.expire_all()
     row = session.scalar(select(LeaseRow).where(LeaseRow.task_id == task_id))
     return _lease_from_record(row)
 
@@ -178,8 +182,11 @@ def release_lease(
     task_id: str,
     owner: str,
     fencing_token: int,
+    *,
+    now: datetime | None = None,
 ) -> None:
-    """Delete a lease only for the current fencing-token owner."""
+    """Relinquish a live lease while preserving its token for the next owner."""
+    current_time = _as_utc(now or utc_now())
     from engineering_guru.persistence.models import TaskLeaseRecord as LeaseRow
 
     result = session.execute(
@@ -188,12 +195,14 @@ def release_lease(
             LeaseRow.task_id == task_id,
             LeaseRow.owner == owner,
             LeaseRow.fencing_token == fencing_token,
+            LeaseRow.expires_at > current_time,
         )
-        .values(owner="", expires_at=utc_now())
+        .values(owner="", expires_at=current_time)
+        .execution_options(synchronize_session=False)
     )
     if result.rowcount != 1:
         session.rollback()
-        raise LeaseLostError("Cannot release: task lease ownership token is stale.")
+        raise LeaseLostError("Cannot release: task lease is expired or ownership token is stale.")
     session.commit()
 
 
