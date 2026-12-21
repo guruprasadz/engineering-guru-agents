@@ -54,9 +54,14 @@ def _parser() -> argparse.ArgumentParser:
     task_transition.add_argument("--from-state", required=True, choices=[state.value for state in TaskState])
 
     worker = commands.add_parser("worker", help="Run the lease-aware task worker")
-    worker.add_argument(
+    worker_mode = worker.add_mutually_exclusive_group()
+    worker_mode.add_argument(
         "--handler", default=os.environ.get("EGA_WORKER_HANDLER"),
-        help="Python callable as package.module:function (or EGA_WORKER_HANDLER)",
+        help="Legacy task handler as package.module:function",
+    )
+    worker_mode.add_argument(
+        "--pipeline-services-factory", default=os.environ.get("EGA_PIPELINE_SERVICES_FACTORY"),
+        help="Operator factory returning PipelineServices (package.module:factory)",
     )
     worker.add_argument("--worker-id", default=os.environ.get("EGA_WORKER_ID"))
     worker.add_argument("--once", action="store_true", help="Claim and process one batch, then exit")
@@ -99,7 +104,8 @@ def main() -> None:
         initialize_database(engine)
         factory = create_session_factory(engine)
         if args.command == "worker":
-            handler = _load_worker_handler(args.handler)
+            if not args.handler and not args.pipeline_services_factory:
+                raise ValueError("Worker requires --handler or --pipeline-services-factory.")
             config_values = {
                 "lease_ttl": timedelta(seconds=args.lease_ttl),
                 "heartbeat_interval": timedelta(seconds=args.heartbeat_interval),
@@ -109,13 +115,21 @@ def main() -> None:
                 "max_attempts": args.max_attempts,
                 "retry_backoff_seconds": args.retry_backoff,
             }
-            if args.worker_id:
-                runtime = WorkerRuntime(
-                    factory, handler,
-                    WorkerConfig(worker_id=args.worker_id, **config_values),
+            config = (
+                WorkerConfig(worker_id=args.worker_id, **config_values)
+                if args.worker_id else WorkerConfig(
+                    worker_id=f"ega-{__import__('uuid').uuid4().hex[:12]}", **config_values
                 )
+            )
+            if args.pipeline_services_factory:
+                from engineering_guru.workflow.runtime import (
+                    build_pipeline_worker, load_pipeline_services,
+                )
+                services = load_pipeline_services(args.pipeline_services_factory)
+                runtime = build_pipeline_worker(factory, services, config)
             else:
-                runtime = WorkerRuntime.with_generated_id(factory, handler, **config_values)
+                handler = _load_worker_handler(args.handler)
+                runtime = WorkerRuntime(factory, handler, config)
             signal.signal(signal.SIGINT, lambda *_: runtime.stop())
             signal.signal(signal.SIGTERM, lambda *_: runtime.stop())
             if args.once:
