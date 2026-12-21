@@ -44,7 +44,8 @@ requires evaluation and capability metadata. This bootstrap requires that data
 to be supplied explicitly rather than guessing context size, prices, latency,
 quality, or privacy eligibility from a model name.
 
-This slice does **not** yet make `ega worker` use a built-in pipeline. The
-generic worker composition, repository-to-workspace lifecycle, independent
-review, and explicit delivery-approval workflow remain outstanding parts of
-Phase 26. The legacy `--pipeline-services-factory` path remains unchanged.
+The built-in generic worker composition now consumes this bootstrap when
+neither `--handler` nor `--pipeline-services-factory` is supplied. See the
+[Phase 26 runtime guide](phase-26-generic-default-runtime.md) for the complete
+runtime configuration and approval workflow. The legacy extension paths remain
+available.
