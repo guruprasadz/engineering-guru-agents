@@ -78,14 +78,39 @@ def initialize_database(engine: Engine) -> None:
         config.attributes["connection"] = connection
         if application_tables == required_tables and "alembic_version" not in existing_tables:
             task_columns = {column["name"] for column in inspect(connection).get_columns("tasks")}
-            has_journal = "workflow_events" in existing_tables and "event_sequence" in task_columns
-            if has_journal:
-                # A schema created from current ORM metadata already contains all current tables.
-                command.stamp(config, "head")
+            has_event_sequence = "event_sequence" in task_columns
+            has_workflow_events = "workflow_events" in existing_tables
+            if has_event_sequence != has_workflow_events:
+                raise RuntimeError(
+                    "Database contains an incomplete workflow journal schema; back up and "
+                    "inspect the database before applying migrations."
+                )
+
+            policy_tables = {"policy_approvals", "policy_decisions"}
+            present_policy_tables = existing_tables & policy_tables
+            if present_policy_tables and present_policy_tables != policy_tables:
+                raise RuntimeError(
+                    "Database contains an incomplete policy schema; back up and inspect the "
+                    "database before applying migrations."
+                )
+            has_leases = "task_leases" in existing_tables
+            if has_leases and not (has_event_sequence and present_policy_tables == policy_tables):
+                raise RuntimeError(
+                    "Database contains a task lease table without its prerequisite schema; "
+                    "back up and inspect the database before applying migrations."
+                )
+
+            # Infer the highest complete migration represented by an unversioned schema.
+            # Older releases could create tables with metadata.create_all(), so blindly
+            # stamping such a database at head would silently skip newly introduced tables.
+            if has_leases:
+                baseline_revision = "0004_task_leases"
+            elif present_policy_tables == policy_tables:
+                baseline_revision = "0003_policy_approvals"
+            elif has_event_sequence:
+                baseline_revision = "0002_workflow_journal"
             else:
-                # Adopt the original Phase 3 schema at its actual baseline, then apply every
-                # subsequent migration. Stamping directly to head would skip new tables.
-                command.stamp(config, "0001_initial_schema")
-                command.upgrade(config, "head")
-        else:
-            command.upgrade(config, "head")
+                baseline_revision = "0001_initial_schema"
+            command.stamp(config, baseline_revision)
+
+        command.upgrade(config, "head")
