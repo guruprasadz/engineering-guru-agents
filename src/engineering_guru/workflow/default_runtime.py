@@ -29,6 +29,7 @@ from engineering_guru.agents.verifier import VerificationAgent
 from engineering_guru.artifacts.store import FileSystemArtifactStore
 from engineering_guru.context.builder import ContextBudget, ContextItem, build_context
 from engineering_guru.delivery.github import (
+    DeliveryError,
     GitBranchPusher,
     GitHubApiClient,
     GitHubDeliveryService,
@@ -385,19 +386,38 @@ class DefaultRuntime:
             service = GitHubDeliveryService(
                 client, self.policy, pusher=GitBranchPusher(), lease_guard=guard,
             )
-            with self.sessions() as session:
-                result = service.push_and_create_pull_request(
-                    session, workspace=str(workspace.workspace_path),
-                    repository=repository, task_id=task.id, branch=workspace.branch,
-                    base=self.base_branch, title=f"Engineering Guru: {task.objective[:180]}",
-                    body=(
-                        "## Summary\n\nAutomated implementation proposal.\n\n"
-                        f"{implementation['proposal']['summary']}\n\n"
-                        "## Verification\n\n"
-                        "Verification commands and independent review passed in the Engineering Guru pipeline."
-                    ),
-                    actor=self.actor, token=self.github_token,
+            existing = client.find_open_pull_request(
+                repository, branch=workspace.branch, base=self.base_branch,
+            )
+            if existing is not None:
+                return {
+                    "repository": repository, "branch": workspace.branch,
+                    "pull_request_number": existing.get("number"),
+                    "pull_request_url": existing.get("html_url"),
+                    "reconciled": True,
+                }
+            try:
+                with self.sessions() as session:
+                    result = service.push_and_create_pull_request(
+                        session, workspace=str(workspace.workspace_path),
+                        repository=repository, task_id=task.id, branch=workspace.branch,
+                        base=self.base_branch, title=f"Engineering Guru: {task.objective[:180]}",
+                        body=(
+                            "## Summary\\n\\nAutomated implementation proposal.\\n\\n"
+                            f"{implementation['proposal']['summary']}\\n\\n"
+                            "## Verification\\n\\n"
+                            "Verification commands and independent review passed in the Engineering Guru pipeline."
+                        ),
+                        actor=self.actor, token=self.github_token,
+                    )
+            except DeliveryError:
+                # GitHub may have created the PR even when the client timed out.
+                reconciled = client.find_open_pull_request(
+                    repository, branch=workspace.branch, base=self.base_branch,
                 )
+                if reconciled is None:
+                    raise
+                result = reconciled
             return {
                 "repository": repository, "branch": workspace.branch,
                 "pull_request_number": result.get("number"),
