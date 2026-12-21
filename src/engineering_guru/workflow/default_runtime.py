@@ -34,6 +34,7 @@ from engineering_guru.delivery.github import (
     GitHubDeliveryService,
 )
 from engineering_guru.domain.models import TaskData
+from engineering_guru.execution.contracts import EnvironmentRequest
 from engineering_guru.execution.docker import DockerExecutionProvider
 from engineering_guru.execution.workspace_runner import WorkspaceExecutionAdapter
 from engineering_guru.models.bootstrap import build_model_gateway
@@ -145,7 +146,13 @@ class DefaultRuntime:
         self.base_branch = self.env.get("EGA_GITHUB_BASE_BRANCH", "main").strip()
         if not self.actor:
             raise ValueError("EGA_POLICY_ACTOR must not be empty.")
+        if not self.base_branch or any(character in self.base_branch for character in "\r\n\0"):
+            raise ValueError("EGA_GITHUB_BASE_BRANCH must be a non-empty single-line branch name.")
         self.execution_image = _required("EGA_EXECUTION_IMAGE", self.env)
+        EnvironmentRequest(
+            task_id="startup-check", workspace_path=Path("."),
+            image=self.execution_image,
+        )
         self.verification_commands = self._commands(self.env)
         try:
             model_context_window = int(self.env.get("EGA_MODEL_CONTEXT_WINDOW", "16384"))
