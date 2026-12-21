@@ -61,7 +61,11 @@ Register a repository:
 
     ega project create --name my-project --repository https://github.com/owner/repository
 
-Inspect the registered repository:
+Project creation performs initial read-only repository profiling and returns both
+the project identifier and the pinned profile. It does not execute repository
+scripts. Inspect or refresh the profile later with:
+
+
 
     ega project inspect PROJECT_ID
 
@@ -74,6 +78,17 @@ Create a task with the project ID returned by the registration command:
 Inspect task state:
 
     ega task show TASK_ID
+
+After the task reaches READY through the validated state-transition workflow,
+the built-in generic worker can process it without a repository-specific factory:
+
+    ega worker
+
+The default worker requires the provider metadata, digest-pinned execution
+image, operator-approved verification command allowlist, and GitHub credential
+described in [the Phase 26 runtime guide](docs/implementation/phase-26-generic-default-runtime.md).
+Pull-request delivery remains blocked until a separate task-bound policy
+approval is requested and approved by a different operator.
 
 ## Development approach
 Development proceeds through small, independently reviewable phases. Each phase defines scope, decisions, acceptance criteria, and validation before implementation. Documentation describes proposed design; implementation status is stated separately.
