@@ -21,6 +21,7 @@ A model-agnostic, autonomous software engineering platform that understands repo
 - [Phase 3.1 migrations and CI](docs/implementation/phase-3-1-migrations-and-ci.md)
 - [Phase 4 repository intelligence](docs/implementation/phase-4-repository-intelligence.md)
 - [Phase 5 model-provider abstraction](docs/implementation/phase-5-model-provider-abstraction.md)
+- [Phase 6 analysis agents](docs/implementation/phase-6-analysis-agents.md)
 
 ### Architecture decision records
 - [ADR-001: Python modular monolith](docs/decisions/ADR-001-application-architecture.md)
@@ -63,4 +64,4 @@ Inspect task state:
 Development proceeds through small, independently reviewable phases. Each phase defines scope, decisions, acceptance criteria, and validation before implementation. Documentation describes proposed design; implementation status is stated separately.
 
 ## Status
-The executable foundation supports project registration, read-only repository inspection, task creation, task status retrieval, validated state transitions, and provider-neutral model routing/invocation contracts. Real provider adapters, agent execution, Docker isolation, and GitHub delivery are not implemented yet.
+The executable foundation supports project registration, read-only repository inspection, task creation, task status retrieval, validated state transitions, provider-neutral model routing/invocation contracts, and structured repository/requirements analysis agents. Real provider adapters, agent workflow persistence/orchestration, Docker isolation, and GitHub delivery are not implemented yet.
