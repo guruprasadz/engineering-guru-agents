@@ -14,6 +14,7 @@ from typing import Any
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from engineering_guru.agents.contracts import (
@@ -43,8 +44,9 @@ from engineering_guru.models.contracts import (
     ModelRequest,
     ModelRequirements,
 )
-from engineering_guru.persistence.database import create_database_engine, create_session_factory
+from engineering_guru.persistence.models import PolicyApprovalRecord
 from engineering_guru.policy.engine import PolicyEngine
+from engineering_guru.policy.models import ApprovalStatus, Capability
 from engineering_guru.repository.analyzer import is_sensitive_path
 from engineering_guru.repository.git import GitRepositoryReader
 from engineering_guru.repository.models import RepositoryProfile
@@ -348,11 +350,27 @@ class DefaultRuntime:
 
         def delivery_authorized(task: TaskData, guard: object) -> bool:
             guard.assert_owned()
-            approved = {
-                item.strip() for item in self.env.get("EGA_DELIVERY_APPROVED_TASK_IDS", "").split(",")
-                if item.strip()
-            }
-            return task.id in approved
+            with self.sessions() as session:
+                project = get_project(session, task.project_id)
+                repository = _repository_name(project.repository_url)
+                resource = f"{repository}:task/{task.id}:pull-request"
+                approval = session.scalar(
+                    select(PolicyApprovalRecord)
+                    .where(
+                        PolicyApprovalRecord.task_id == task.id,
+                        PolicyApprovalRecord.capability == Capability.PULL_REQUEST_DELIVERY.value,
+                        PolicyApprovalRecord.resource == resource,
+                        PolicyApprovalRecord.status == ApprovalStatus.APPROVED.value,
+                    )
+                    .order_by(PolicyApprovalRecord.decided_at.desc())
+                )
+                if approval is None:
+                    return False
+                decision = self.policy.authorize(
+                    session, task.id, Capability.PULL_REQUEST_DELIVERY, resource,
+                    actor=self.actor, approval_id=approval.id,
+                )
+                return decision.allowed
 
         def deliver(task: TaskData, guard: object, context: object) -> dict[str, Any]:
             if not self.github_token:
