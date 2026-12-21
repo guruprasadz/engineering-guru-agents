@@ -141,3 +141,24 @@ def test_worker_config_rejects_unsafe_heartbeat_interval():
             worker_id="worker-a", lease_ttl=timedelta(seconds=10),
             heartbeat_interval=timedelta(seconds=10),
         )
+
+
+
+def test_worker_failure_uses_retry_backoff(database):
+    factory, _ = database
+
+    def handler(task, guard):
+        raise RuntimeError("transient failure")
+
+    runtime = WorkerRuntime(
+        factory, handler,
+        WorkerConfig(
+            worker_id="worker-retry", lease_ttl=timedelta(seconds=3),
+            heartbeat_interval=timedelta(seconds=1), max_concurrency=1,
+            retry_backoff_seconds=60,
+        ),
+    )
+    first = runtime.run_once()
+    second = runtime.run_once()
+    assert first.failed == 1
+    assert second.claimed == 0
