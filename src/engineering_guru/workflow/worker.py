@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Protocol
 from uuid import uuid4
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import sessionmaker
 
 from engineering_guru.domain.models import TaskData, TaskState
@@ -30,7 +30,9 @@ from engineering_guru.persistence.leases import (
     heartbeat_lease,
     release_lease,
 )
-from engineering_guru.persistence.models import TaskRecord, TaskLeaseRecord, WorkflowEventRecord
+from engineering_guru.persistence.models import (
+    TaskLeaseRecord, TaskRecord, WorkflowEventRecord, utc_now,
+)
 from engineering_guru.application.services import _task_data
 
 LOGGER = logging.getLogger(__name__)
@@ -201,7 +203,14 @@ class WorkerRuntime:
         with self.session_factory() as session:
             records = session.scalars(
                 select(TaskRecord)
-                .where(TaskRecord.state.in_(eligible))
+                .outerjoin(TaskLeaseRecord, TaskLeaseRecord.task_id == TaskRecord.id)
+                .where(
+                    TaskRecord.state.in_(eligible),
+                    or_(
+                        TaskLeaseRecord.task_id.is_(None),
+                        TaskLeaseRecord.expires_at <= utc_now(),
+                    ),
+                )
                 .order_by(TaskRecord.created_at, TaskRecord.id)
                 .limit(self.config.batch_size)
             ).all()
