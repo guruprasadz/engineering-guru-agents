@@ -61,7 +61,10 @@ def initialize_database(engine: Engine) -> None:
     config.set_main_option("script_location", str(repository_root / "migrations"))
 
     required_tables = {"projects", "tasks", "state_events"}
-    with engine.connect() as connection:
+    # Keep the migration and its version-table update inside one committed
+    # transaction. Closing a plain engine.connect() connection would roll back
+    # SQLite autobegin transactions, leaving alembic_version empty.
+    with engine.begin() as connection:
         existing_tables = set(inspect(connection).get_table_names())
         application_tables = existing_tables & required_tables
         if application_tables and application_tables != required_tables:
