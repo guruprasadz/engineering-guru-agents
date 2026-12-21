@@ -128,7 +128,7 @@ class WorkspaceManager:
         manifest = self._manifest_path(task_id)
         if workspace.exists() or manifest.exists():
             raise WorkspaceError("A workspace or recovery manifest already exists for this task.")
-        base_commit = self._run_git(repository, ["rev-parse", "--verify", f"{base_ref}^{{commit}"]]).decode().strip()
+        base_commit = self._run_git(repository, ["rev-parse", "--verify", f"{base_ref}^{{commit}}"]]).decode().strip()
         if not _SHA.fullmatch(base_commit):
             raise WorkspaceError("Git returned an invalid base commit identifier.")
         branch = f"ega/task-{task_id}"
