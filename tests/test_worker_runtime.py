@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from engineering_guru.application.services import create_project, create_task
+from engineering_guru.application.services import create_project, create_task, transition_task
 from engineering_guru.domain.models import StateTransition, TaskState
 from engineering_guru.persistence.database import (
     Base, create_database_engine, create_session_factory,
@@ -28,7 +28,7 @@ def database():
             TaskState.DISCOVERY, TaskState.SPECIFICATION,
             TaskState.PLANNING, TaskState.READY,
         ):
-            task = __import__("engineering_guru.application.services", fromlist=["transition_task"]).transition_task(
+            task = transition_task(
                 session,
                 StateTransition(
                     task_id=task_id, from_state=current, to_state=target,
