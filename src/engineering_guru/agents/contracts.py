@@ -1,5 +1,7 @@
 """Structured, reviewable outputs produced by analysis agents."""
 
+from enum import StrEnum
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
