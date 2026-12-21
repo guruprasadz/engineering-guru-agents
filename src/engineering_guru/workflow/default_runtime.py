@@ -120,11 +120,20 @@ def _repository_name(url: str) -> str:
 class DefaultRuntime:
     """Create the same generic PipelineServices composition for every project."""
 
-    def __init__(self, session_factory: sessionmaker, *, env: dict[str, str] | None = None) -> None:
+    def __init__(
+        self, session_factory: sessionmaker, *, env: dict[str, str] | None = None,
+        gateway: object | None = None, repository_reader: object | None = None,
+        execution_provider: object | None = None, github_client_factory=None,
+        git_pusher=None,
+    ) -> None:
         self.sessions = session_factory
         self.env = os.environ if env is None else env
-        _registry, self.gateway = build_model_gateway(self.env)
-        self.reader = GitRepositoryReader()
+        if gateway is None:
+            _registry, gateway = build_model_gateway(self.env)
+        self.gateway = gateway
+        self.reader = repository_reader or GitRepositoryReader()
+        self.github_client_factory = github_client_factory or GitHubApiClient
+        self.git_pusher = git_pusher or GitBranchPusher()
         self.analyst = None
         self.requirements_agent = None
         self.implementation_agent = None
@@ -139,7 +148,7 @@ class DefaultRuntime:
         self.execution_image = _required("EGA_EXECUTION_IMAGE", self.env)
         self.verification_commands = self._commands(self.env)
         allowed_images = {self.execution_image}
-        self.execution = DockerExecutionProvider(allowed_images=allowed_images)
+        self.execution = execution_provider or DockerExecutionProvider(allowed_images=allowed_images)
         self.artifacts = FileSystemArtifactStore(
             self.env.get("EGA_ARTIFACT_DIR", str(Path.home() / ".engineering-guru" / "artifacts"))
         )
@@ -395,9 +404,9 @@ class DefaultRuntime:
             workspace = WorkspaceHandle.model_validate(implementation["workspace"])
             repository = implementation["repository"]
             guard.assert_owned()
-            client = GitHubApiClient(self.github_token)
+            client = self.github_client_factory(self.github_token)
             service = GitHubDeliveryService(
-                client, self.policy, pusher=GitBranchPusher(), lease_guard=guard,
+                client, self.policy, pusher=self.git_pusher, lease_guard=guard,
             )
             existing = client.find_open_pull_request(
                 repository, branch=workspace.branch, base=self.base_branch,
@@ -440,7 +449,13 @@ class DefaultRuntime:
         return PipelineServices(implement, verify, review, deliver, delivery_authorized)
 
 
-def build_default_worker(session_factory: sessionmaker, config: object):
-    """Build the built-in worker; configuration errors fail before polling begins."""
-    runtime = DefaultRuntime(session_factory)
+def build_default_worker(
+    session_factory: sessionmaker, config: object, **runtime_kwargs: Any,
+):
+    """Build the built-in worker; configuration errors fail before polling begins.
+
+    Optional dependency overrides are intended for deterministic integration tests
+    and controlled deployments. The CLI uses the production defaults.
+    """
+    runtime = DefaultRuntime(session_factory, **runtime_kwargs)
     return build_pipeline_worker(session_factory, runtime.services(), config)
