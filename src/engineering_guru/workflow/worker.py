@@ -252,6 +252,7 @@ class WorkerRuntime:
         except LeaseLostError:
             outcome = "lease_lost"
         except Exception as exc:
+            outcome = "failed"
             if guard.lost:
                 outcome = "lease_lost"
             else:
