@@ -19,7 +19,6 @@ from sqlalchemy.orm import sessionmaker
 
 from engineering_guru.agents.contracts import (
     ImplementationProposal,
-    RepositoryAnalysis,
     RequirementsSpecification,
 )
 from engineering_guru.agents.implementation import ImplementationAgent
