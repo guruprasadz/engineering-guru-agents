@@ -125,3 +125,22 @@ def test_verification_checks_lease_before_start(tmp_path):
         runner.verify(SimpleNamespace(workspace_path=root), "task-1", [("pytest",)],
                       lease_guard=LostLease())
     assert not execution.created
+
+
+def test_idempotent_proposal_replay_accepts_already_applied_content(tmp_path):
+    runner = adapter(tmp_path)
+    root = tmp_path / "workspace"
+    root.mkdir()
+    (root / "created.txt").write_text("same", encoding="utf-8")
+    (root / "updated.txt").write_text("same", encoding="utf-8")
+    handle = SimpleNamespace(workspace_path=root)
+    changed = runner.apply_proposal(
+        handle,
+        proposal(
+            change("created.txt", FileChangeKind.CREATE, "same"),
+            change("updated.txt", FileChangeKind.UPDATE, "same"),
+            change("already-deleted.txt", FileChangeKind.DELETE),
+        ),
+        idempotent=True,
+    )
+    assert changed == ("created.txt", "updated.txt", "already-deleted.txt")
