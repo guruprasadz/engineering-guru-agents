@@ -41,6 +41,8 @@ class LeaseAwareExecutionProvider:
                     self._assert_task(handle.task_id)
                     return result
                 except FutureTimeout:
+                    if future.done():
+                        return future.result()
                     if getattr(self._lease_guard, "lost", False):
                         self._provider.cancel_environment(handle)
                         future.cancel()
