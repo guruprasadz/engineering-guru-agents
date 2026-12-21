@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from engineering_guru.domain.models import TaskState
@@ -74,7 +74,7 @@ class WorkflowEventRecord(Base):
     task: Mapped[TaskRecord] = relationship(back_populates="workflow_events")
 
     __table_args__ = (
-        __import__("sqlalchemy").UniqueConstraint(
+        UniqueConstraint(
             "task_id", "sequence", name="uq_workflow_event_task_sequence"
         ),
         __import__("sqlalchemy").UniqueConstraint(
