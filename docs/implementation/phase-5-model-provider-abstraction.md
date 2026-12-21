@@ -20,7 +20,7 @@ Hard filters include availability, context-window capacity, structured-output su
 
 Only eligible candidates are ranked. The current baseline score is quality 60%, relative latency 20%, and estimated cost 20%. Quality values must be tied to a named benchmark. These weights are configuration policy, not universal truths; production routing needs benchmark calibration and workload-specific evaluation.
 
-The cost ceiling uses a conservative estimate that assumes the model's full context window is consumed, plus the requested output allowance. It is a screening estimate, not a billing quote. Provider prices and benchmark results must be refreshed and versioned before production use.
+The cost ceiling is applied to the higher of the model's published input and output price per million tokens. Ranking uses the mean of those two rates. This is a coarse catalog-level comparison, not a request-specific billing estimate. Provider prices and benchmark results must be refreshed and versioned before production use.
 
 ## Reliability behavior
 
