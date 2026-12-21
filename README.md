@@ -36,6 +36,7 @@ A model-agnostic, autonomous software engineering platform that understands repo
 - [Phase 20 OpenAI-compatible model provider](docs/implementation/phase-20-openai-compatible-provider.md)
 - [Phase 21 workspace execution integration](docs/implementation/phase-21-workspace-execution-integration.md)
 - [Phases 22–25 review, delivery, integration testing, and operations](docs/implementation/phases-22-25-production-readiness.md)
+- [Phase 26 generic default runtime and provider bootstrap](docs/implementation/phase-26-generic-default-runtime.md)
 
 ### Architecture decision records
 - [ADR-001: Python modular monolith](docs/decisions/ADR-001-application-architecture.md)
