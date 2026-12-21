@@ -94,3 +94,35 @@ def test_unknown_task_cannot_be_leased(database):
     with factory() as session:
         with pytest.raises(NotFoundError):
             acquire_lease(session, "missing", "worker-a")
+
+
+
+def test_release_retains_fencing_token_for_next_owner(database):
+    factory, task_id = database
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    with factory() as session:
+        first = acquire_lease(session, task_id, "worker-a", now=now)
+        release_lease(
+            session, task_id, "worker-a", first.fencing_token,
+            now=now + timedelta(seconds=1),
+        )
+        released = get_lease(session, task_id)
+        assert released.owner == ""
+        successor = acquire_lease(
+            session, task_id, "worker-b", now=now + timedelta(seconds=2),
+        )
+        assert successor.fencing_token == first.fencing_token + 1
+
+
+def test_expired_owner_cannot_release_without_successor(database):
+    factory, task_id = database
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    with factory() as session:
+        lease = acquire_lease(
+            session, task_id, "worker-a", ttl=timedelta(seconds=1), now=now,
+        )
+        with pytest.raises(LeaseLostError):
+            release_lease(
+                session, task_id, "worker-a", lease.fencing_token,
+                now=now + timedelta(seconds=2),
+            )
