@@ -53,7 +53,7 @@ from engineering_guru.repository.models import RepositoryProfile
 from engineering_guru.application.services import get_project
 from engineering_guru.workflow.pipeline import PipelineServices
 from engineering_guru.workflow.runtime import build_pipeline_worker
-from engineering_guru.workspaces.manager import WorkspaceHandle, WorkspaceManager
+from engineering_guru.workspaces.manager import WorkspaceError, WorkspaceHandle, WorkspaceManager
 
 
 class CodeReviewReport(BaseModel):
@@ -261,6 +261,15 @@ class DefaultRuntime:
             guard.assert_owned()
             try:
                 checkpoint = self.workspaces.recover(task.id)
+            except WorkspaceError:
+                if (self.workspaces.workspace_root / task.id).exists():
+                    raise
+                workspace = self.workspaces.create(checkout, task.id, base_ref=profile.commit_sha)
+                guard.assert_owned()
+                self.workspace_execution.apply_proposal(workspace, proposal)
+                guard.assert_owned()
+                self.workspaces.checkpoint(workspace)
+            else:
                 workspace = WorkspaceHandle(
                     task_id=task.id, repository_path=Path(checkpoint.repository_path),
                     workspace_path=Path(checkpoint.workspace_path), branch=checkpoint.branch,
@@ -277,12 +286,6 @@ class DefaultRuntime:
                     )
                     guard.assert_owned()
                     self.workspaces.checkpoint(workspace)
-            except Exception:
-                workspace = self.workspaces.create(checkout, task.id, base_ref=profile.commit_sha)
-                guard.assert_owned()
-                self.workspace_execution.apply_proposal(workspace, proposal)
-                guard.assert_owned()
-                self.workspaces.checkpoint(workspace)
             return {
                 "repository": repository, "profile_commit": profile.commit_sha,
                 "analysis": analysis.model_dump(mode="json"),
