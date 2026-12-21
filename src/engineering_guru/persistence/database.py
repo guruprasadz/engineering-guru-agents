@@ -1,9 +1,11 @@
-"""SQLAlchemy engine and session configuration."""
+"""SQLAlchemy engine, session, and schema migration configuration."""
 
 import os
 from pathlib import Path
 
-from sqlalchemy import create_engine, event
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
@@ -45,7 +47,33 @@ def create_session_factory(engine: Engine):
 
 
 def initialize_database(engine: Engine) -> None:
-    # Import models so their tables are registered on Base.metadata.
+    """Upgrade the database to the latest schema revision.
+
+    Databases created by the initial Phase 3 release used metadata.create_all().
+    A complete copy of that initial schema is safely adopted by stamping the
+    baseline revision. A partially initialized schema is rejected for manual
+    inspection rather than being modified implicitly.
+    """
     from engineering_guru.persistence import models  # noqa: F401
 
-    Base.metadata.create_all(engine)
+    repository_root = Path(__file__).resolve().parents[3]
+    config = Config(str(repository_root / "alembic.ini"))
+    config.set_main_option("script_location", str(repository_root / "migrations"))
+
+    required_tables = {"projects", "tasks", "state_events"}
+    with engine.connect() as connection:
+        existing_tables = set(inspect(connection).get_table_names())
+        application_tables = existing_tables & required_tables
+        if application_tables and application_tables != required_tables:
+            missing = sorted(required_tables - application_tables)
+            raise RuntimeError(
+                "Database contains an incomplete application schema; "
+                f"missing tables: {', '.join(missing)}. Back up and inspect the database "
+                "before applying migrations."
+            )
+
+        config.attributes["connection"] = connection
+        if application_tables == required_tables and "alembic_version" not in existing_tables:
+            command.stamp(config, "head")
+        else:
+            command.upgrade(config, "head")

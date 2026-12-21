@@ -9,6 +9,7 @@ description = "A model-agnostic autonomous software engineering platform."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+  "alembic>=1.13,<2",
   "pydantic>=2.7,<3",
   "sqlalchemy>=2.0,<3",
 ]

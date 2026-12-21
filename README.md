@@ -36,6 +36,8 @@ Requirements: Python 3.11 or newer.
     pip install -e ".[dev]"
     pytest
 
+The CLI applies Alembic migrations automatically before handling a command. The default SQLite database is stored at ~/.engineering-guru/engineering-guru.db. Set EGA_DATABASE_URL or EGA_DATA_DIR to use another location.
+
 Register a repository:
 
     ega project create --name my-project --repository https://github.com/owner/repository
@@ -48,10 +50,8 @@ Inspect task state:
 
     ega task show TASK_ID
 
-The default SQLite database is stored at ~/.engineering-guru/engineering-guru.db. Set EGA_DATABASE_URL or EGA_DATA_DIR to use another location.
-
 ## Development approach
 Development proceeds through small, independently reviewable phases. Each phase defines scope, decisions, acceptance criteria, and validation before implementation. Documentation describes proposed design; implementation status is stated separately.
 
 ## Status
-Initial executable foundation in progress. The current CLI supports project registration, task creation, task status retrieval, and validated state transitions. Agent execution, repository inspection, Docker isolation, and GitHub delivery are not implemented yet.
+The executable foundation supports project registration, task creation, task status retrieval, and validated state transitions. Agent execution, repository inspection, Docker isolation, and GitHub delivery are not implemented yet.
