@@ -25,6 +25,7 @@ A model-agnostic, autonomous software engineering platform that understands repo
 - [Phase 7 isolated execution provider](docs/implementation/phase-7-execution-provider.md)
 - [Phase 8 durable artifacts and context assembly](docs/implementation/phase-8-artifacts-and-context.md)
 - [Phase 9 Git workspaces and execution recovery](docs/implementation/phase-9-workspace-recovery.md)
+- [Phase 10 implementation and verification agents](docs/implementation/phase-10-implementation-and-verification-agents.md)
 
 ### Architecture decision records
 - [ADR-001: Python modular monolith](docs/decisions/ADR-001-application-architecture.md)
@@ -67,4 +68,4 @@ Inspect task state:
 Development proceeds through small, independently reviewable phases. Each phase defines scope, decisions, acceptance criteria, and validation before implementation. Documentation describes proposed design; implementation status is stated separately.
 
 ## Status
-The executable foundation supports project registration, read-only repository inspection, task creation, task status retrieval, validated state transitions, provider-neutral model routing/invocation contracts, structured repository/requirements analysis agents, and a first Docker-backed execution provider. The platform now includes a content-addressed local artifact store and deterministic bounded context assembly. Task-journal persistence and end-to-end orchestration remain under development. Phase 9 adds task-scoped Git worktrees and durable local checkpoint manifests; see its documentation for recovery boundaries.
+The executable foundation supports project registration, read-only repository inspection, task creation, task status retrieval, validated state transitions, provider-neutral model routing/invocation contracts, structured repository/requirements analysis agents, and a first Docker-backed execution provider. The platform now includes a content-addressed local artifact store and deterministic bounded context assembly. Task-journal persistence and end-to-end orchestration remain under development. Phase 9 adds task-scoped Git worktrees and durable local checkpoint manifests. Phase 10 adds proposal-only implementation and independent evidence-assessment agents; neither agent can directly mutate a repository or execute commands.
