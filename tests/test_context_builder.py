@@ -26,7 +26,7 @@ def test_required_context_must_fit():
 
 def test_low_priority_context_is_omitted_when_budget_is_exhausted():
     items = [
-        ContextItem(key="critical", content="x" * 100, priority=ContextPriority.CRITICAL),
+        ContextItem(key="critical", content="x" * 180, priority=ContextPriority.CRITICAL),
         ContextItem(key="optional", content="y" * 100, priority=ContextPriority.LOW),
     ]
     budget = ContextBudget(total_tokens=100, output_reserve_tokens=20, safety_margin_tokens=10)
