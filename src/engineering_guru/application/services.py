@@ -1,0 +1,114 @@
+"""Application use cases for projects, tasks, and durable transitions."""
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from engineering_guru.domain.errors import ConflictError, NotFoundError
+from engineering_guru.domain.models import ProjectData, StateTransition, TaskData, TaskState
+from engineering_guru.persistence.models import ProjectRecord, StateEventRecord, TaskRecord, utc_now
+from engineering_guru.workflow.transitions import validate_transition
+
+
+def _project_data(record: ProjectRecord) -> ProjectData:
+    return ProjectData(
+        id=record.id, name=record.name, repository_url=record.repository_url,
+        created_at=record.created_at,
+    )
+
+
+def _task_data(record: TaskRecord) -> TaskData:
+    return TaskData(
+        id=record.id, project_id=record.project_id, objective=record.objective,
+        state=TaskState(record.state), state_version=record.state_version,
+        created_at=record.created_at, updated_at=record.updated_at,
+    )
+
+
+def create_project(session: Session, name: str, repository_url: str) -> ProjectData:
+    clean_name = name.strip()
+    clean_url = repository_url.strip()
+    if not clean_name or not clean_url:
+        raise ValueError("Project name and repository URL must not be empty.")
+    record = ProjectRecord(name=clean_name, repository_url=clean_url)
+    session.add(record)
+    session.commit()
+    session.refresh(record)
+    return _project_data(record)
+
+
+def list_projects(session: Session) -> list[ProjectData]:
+    records = session.scalars(select(ProjectRecord).order_by(ProjectRecord.created_at)).all()
+    return [_project_data(record) for record in records]
+
+
+def create_task(session: Session, project_id: str, objective: str) -> TaskData:
+    project = session.get(ProjectRecord, project_id)
+    if project is None:
+        raise NotFoundError(f"Project {project_id} was not found.")
+    clean_objective = objective.strip()
+    if not clean_objective:
+        raise ValueError("Task objective must not be empty.")
+    record = TaskRecord(project_id=project_id, objective=clean_objective)
+    session.add(record)
+    session.flush()
+    session.add(StateEventRecord(
+        task_id=record.id, from_state="NONE", to_state=TaskState.RECEIVED.value,
+        from_version=-1, to_version=0, reason="Task created",
+    ))
+    session.commit()
+    session.refresh(record)
+    return _task_data(record)
+
+
+def get_task(session: Session, task_id: str) -> TaskData:
+    record = session.get(TaskRecord, task_id)
+    if record is None:
+        raise NotFoundError(f"Task {task_id} was not found.")
+    return _task_data(record)
+
+
+def transition_task(session: Session, transition: StateTransition) -> TaskData:
+    record = session.get(TaskRecord, transition.task_id)
+    if record is None:
+        raise NotFoundError(f"Task {transition.task_id} was not found.")
+
+    current = TaskState(record.state)
+    if current != transition.from_state:
+        raise ConflictError(
+            f"Expected state {transition.from_state.value}, but task is {current.value}."
+        )
+    if record.state_version != transition.expected_version:
+        raise ConflictError(
+            f"Expected version {transition.expected_version}, but task is at {record.state_version}."
+        )
+    validate_transition(current, transition.to_state)
+
+    next_version = record.state_version + 1
+    result = session.execute(
+        update(TaskRecord)
+        .where(
+            TaskRecord.id == transition.task_id,
+            TaskRecord.state_version == transition.expected_version,
+            TaskRecord.state == transition.from_state.value,
+        )
+        .values(
+            state=transition.to_state.value,
+            state_version=next_version,
+            updated_at=utc_now(),
+        )
+    )
+    if result.rowcount != 1:
+        session.rollback()
+        raise ConflictError("Task changed concurrently; reload it before retrying.")
+
+    session.add(StateEventRecord(
+        task_id=record.id,
+        from_state=current.value,
+        to_state=transition.to_state.value,
+        from_version=transition.expected_version,
+        to_version=next_version,
+        reason=transition.reason,
+    ))
+    session.commit()
+    session.expire(record)
+    return get_task(session, transition.task_id)
