@@ -30,6 +30,7 @@ A model-agnostic, autonomous software engineering platform that understands repo
 - [Phase 12 policy engine and human approvals](docs/implementation/phase-12-policy-and-approvals.md)
 - [Phase 13 GitHub delivery](docs/implementation/phase-13-github-delivery.md)
 - [Phase 14 end-to-end integration and evaluation](docs/implementation/phase-14-e2e-evaluation.md)
+- [Phase 15 operational hardening and runbooks](docs/implementation/phase-15-operational-hardening.md)
 
 ### Architecture decision records
 - [ADR-001: Python modular monolith](docs/decisions/ADR-001-application-architecture.md)
@@ -72,4 +73,12 @@ Inspect task state:
 Development proceeds through small, independently reviewable phases. Each phase defines scope, decisions, acceptance criteria, and validation before implementation. Documentation describes proposed design; implementation status is stated separately.
 
 ## Status
-The executable foundation supports project registration, read-only repository inspection, task creation, task status retrieval, validated state transitions, provider-neutral model routing/invocation contracts, structured repository/requirements analysis agents, and a first Docker-backed execution provider. The platform now includes a content-addressed local artifact store and deterministic bounded context assembly. Phase 11 adds an append-only task event journal, durable checkpoint events, idempotent event recording, and deterministic workflow recovery snapshots. Phase 9 adds task-scoped Git worktrees and durable local checkpoint manifests. Phase 10 adds proposal-only implementation and independent evidence-assessment agents; neither agent can directly mutate a repository or execute commands. Phase 12 adds a deterministic capability policy, task/resource-bound human approvals, and an authorization audit log. Phase 13 adds a policy-gated GitHub delivery adapter for branch pushes, pull requests, CI/review evidence, and approval-gated merges. Phase 14 adds cross-component recovery-to-delivery integration coverage and an immutable benchmark/evaluation harness.
+The executable foundation supports project registration, read-only repository inspection, task creation, task status retrieval, validated state transitions, provider-neutral model routing/invocation contracts, structured repository/requirements analysis agents, and a first Docker-backed execution provider. The platform now includes a content-addressed local artifact store and deterministic bounded context assembly. Phase 11 adds an append-only task event journal, durable checkpoint events, idempotent event recording, and deterministic workflow recovery snapshots. Phase 9 adds task-scoped Git worktrees and durable local checkpoint manifests. Phase 10 adds proposal-only implementation and independent evidence-assessment agents; neither agent can directly mutate a repository or execute commands. Phase 12 adds a deterministic capability policy, task/resource-bound human approvals, and an authorization audit log. Phase 13 adds a policy-gated GitHub delivery adapter for branch pushes, pull requests, CI/review evidence, and approval-gated merges. Phase 14 adds cross-component recovery-to-delivery integration coverage and an immutable benchmark/evaluation harness. Phase 15 adds structured JSON logging, credential redaction, bounded-cardinality metrics, readiness diagnostics, backup/restore guidance, and operational incident runbooks.
+
+
+Check local runtime readiness:
+
+    ega diagnostics
+    ega diagnostics --require-docker
+
+The diagnostics command checks database connectivity and artifact-store write/read integrity. Docker is optional unless explicitly required.
