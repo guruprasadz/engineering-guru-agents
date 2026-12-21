@@ -1,5 +1,6 @@
 """Lease-enforcing decorator for execution-provider side effects."""
 
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from engineering_guru.execution.contracts import (
     CommandRequest, CommandResult, EnvironmentHandle, EnvironmentInspection,
     EnvironmentRequest,
@@ -31,7 +32,23 @@ class LeaseAwareExecutionProvider:
         self, handle: EnvironmentHandle, request: CommandRequest,
     ) -> CommandResult:
         self._assert_task(handle.task_id)
-        return self._provider.execute_command(handle, request)
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fenced-command")
+        future = executor.submit(self._provider.execute_command, handle, request)
+        try:
+            while True:
+                try:
+                    result = future.result(timeout=0.25)
+                    self._assert_task(handle.task_id)
+                    return result
+                except FutureTimeout:
+                    if self._lease_guard.lost:
+                        self._provider.cancel_environment(handle)
+                        future.cancel()
+                        raise LeaseLostError(
+                            "Task lease was lost while a command was running; environment cancelled."
+                        )
+        finally:
+            executor.shutdown(wait=not self._lease_guard.lost, cancel_futures=True)
 
     def cancel_environment(self, handle: EnvironmentHandle) -> None:
         self._assert_task(handle.task_id)
