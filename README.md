@@ -18,6 +18,14 @@ A model-agnostic, autonomous software engineering platform that understands repo
 - [Control plane and agent architecture](docs/architecture/control-plane-and-agents.md)
 - [Workflow lifecycle and execution runtime](docs/architecture/workflow-and-execution.md)
 
+### Architecture decision records
+- [ADR-001: Python modular monolith](docs/decisions/ADR-001-application-architecture.md)
+- [ADR-002: Deterministic agent orchestration](docs/decisions/ADR-002-agent-orchestration.md)
+- [ADR-003: Workflow persistence](docs/decisions/ADR-003-workflow-persistence.md)
+- [ADR-004: Model-provider abstraction](docs/decisions/ADR-004-model-provider-abstraction.md)
+- [ADR-005: Docker-first execution isolation](docs/decisions/ADR-005-execution-isolation.md)
+- [ADR-006: Git and autonomous delivery](docs/decisions/ADR-006-git-and-autonomous-delivery.md)
+
 ## Development approach
 Development proceeds through small, independently reviewable phases. Each phase defines scope, decisions, acceptance criteria, and validation before implementation. Architecture documents describe proposed design, not implemented runtime capabilities.
 
