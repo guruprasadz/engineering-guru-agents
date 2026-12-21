@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import StrEnum
-from typing import Any
-
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -179,11 +177,3 @@ class ProviderNotRegisteredError(Exception):
 class ModelInvocationError(Exception):
     """Invocation failed after the configured retry budget was exhausted."""
 
-
-def estimated_max_cost(descriptor: ModelDescriptor, output_tokens: int) -> float:
-    """Conservative estimate assuming the full context window is consumed."""
-    input_tokens = descriptor.capabilities.context_window_tokens
-    return (
-        input_tokens * descriptor.input_cost_per_million_tokens
-        + output_tokens * descriptor.output_cost_per_million_tokens
-    ) / 1_000_000
