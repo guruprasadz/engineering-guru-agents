@@ -47,18 +47,32 @@ def test_partial_legacy_schema_is_rejected():
 
 
 def test_legacy_phase_three_schema_is_upgraded_from_baseline():
-    from engineering_guru.persistence.models import (
-        ProjectRecord, StateEventRecord, TaskRecord,
-    )
-
     engine = create_database_engine("sqlite://")
     try:
-        ProjectRecord.__table__.create(engine)
-        TaskRecord.__table__.create(engine)
-        StateEventRecord.__table__.create(engine)
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TABLE projects (id VARCHAR(36) PRIMARY KEY, name VARCHAR(120) NOT NULL, "
+                "repository_url VARCHAR(2048) NOT NULL, created_at DATETIME NOT NULL)"
+            )
+            connection.exec_driver_sql(
+                "CREATE TABLE tasks (id VARCHAR(36) PRIMARY KEY, project_id VARCHAR(36) NOT NULL, "
+                "objective TEXT NOT NULL, state VARCHAR(24) NOT NULL, state_version INTEGER NOT NULL, "
+                "created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, "
+                "FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE RESTRICT)"
+            )
+            connection.exec_driver_sql(
+                "CREATE TABLE state_events (id VARCHAR(36) PRIMARY KEY, task_id VARCHAR(36) NOT NULL, "
+                "from_state VARCHAR(24) NOT NULL, to_state VARCHAR(24) NOT NULL, "
+                "from_version INTEGER NOT NULL, to_version INTEGER NOT NULL, reason VARCHAR(2000) NOT NULL, "
+                "created_at DATETIME NOT NULL, "
+                "FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE RESTRICT)"
+            )
         initialize_database(engine)
         inspector = inspect(engine)
         assert "workflow_events" in inspector.get_table_names()
+        assert "event_sequence" in {
+            column["name"] for column in inspector.get_columns("tasks")
+        }
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
         assert revision == "0002_workflow_journal"
