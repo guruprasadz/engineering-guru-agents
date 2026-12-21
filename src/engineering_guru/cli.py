@@ -6,6 +6,7 @@ import json
 import os
 import signal
 import sys
+import uuid
 from datetime import timedelta
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from engineering_guru.persistence.database import (
     create_database_engine, create_session_factory, initialize_database,
 )
 from engineering_guru.repository.git import GitRepositoryReader, RepositoryInspectionError
+from engineering_guru.workflow.runtime import build_pipeline_worker, load_pipeline_services
 from engineering_guru.workflow.worker import WorkerConfig, WorkerRuntime
 
 
