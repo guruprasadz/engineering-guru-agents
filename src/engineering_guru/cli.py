@@ -1,9 +1,12 @@
 """Command-line interface. Business logic lives in application services."""
 
 import argparse
+import importlib
 import json
 import os
+import signal
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 from engineering_guru.application.services import (
@@ -17,6 +20,7 @@ from engineering_guru.persistence.database import (
     create_database_engine, create_session_factory, initialize_database,
 )
 from engineering_guru.repository.git import GitRepositoryReader, RepositoryInspectionError
+from engineering_guru.workflow.worker import WorkerConfig, WorkerRuntime
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -48,6 +52,21 @@ def _parser() -> argparse.ArgumentParser:
     task_transition.add_argument("--reason", required=True)
     task_transition.add_argument("--expected-version", type=int, required=True)
     task_transition.add_argument("--from-state", required=True, choices=[state.value for state in TaskState])
+
+    worker = commands.add_parser("worker", help="Run the lease-aware task worker")
+    worker.add_argument(
+        "--handler", default=os.environ.get("EGA_WORKER_HANDLER"),
+        help="Python callable as package.module:function (or EGA_WORKER_HANDLER)",
+    )
+    worker.add_argument("--worker-id", default=os.environ.get("EGA_WORKER_ID"))
+    worker.add_argument("--once", action="store_true", help="Claim and process one batch, then exit")
+    worker.add_argument("--poll-interval", type=float, default=2.0)
+    worker.add_argument("--lease-ttl", type=float, default=90.0)
+    worker.add_argument("--heartbeat-interval", type=float, default=20.0)
+    worker.add_argument("--max-concurrency", type=int, default=2)
+    worker.add_argument("--batch-size", type=int, default=8)
+    worker.add_argument("--max-attempts", type=int, default=3)
+    worker.add_argument("--retry-backoff", type=float, default=30.0)
     return parser
 
 
@@ -59,6 +78,19 @@ def _serialize(value):
     return value
 
 
+def _load_worker_handler(specification: str):
+    if not specification or ":" not in specification:
+        raise ValueError("Worker requires --handler package.module:callable.")
+    module_name, attribute = specification.split(":", 1)
+    if not module_name or not attribute or "." in attribute:
+        raise ValueError("Worker handler must use package.module:callable syntax.")
+    module = importlib.import_module(module_name)
+    handler = getattr(module, attribute, None)
+    if not callable(handler):
+        raise ValueError("Configured worker handler is not callable.")
+    return handler
+
+
 def main() -> None:
     args = _parser().parse_args()
     configure_logging()
@@ -66,6 +98,31 @@ def main() -> None:
     try:
         initialize_database(engine)
         factory = create_session_factory(engine)
+        if args.command == "worker":
+            handler = _load_worker_handler(args.handler)
+            config_values = {
+                "lease_ttl": timedelta(seconds=args.lease_ttl),
+                "heartbeat_interval": timedelta(seconds=args.heartbeat_interval),
+                "poll_interval_seconds": args.poll_interval,
+                "max_concurrency": args.max_concurrency,
+                "batch_size": args.batch_size,
+                "max_attempts": args.max_attempts,
+                "retry_backoff_seconds": args.retry_backoff,
+            }
+            if args.worker_id:
+                runtime = WorkerRuntime(
+                    factory, handler,
+                    WorkerConfig(worker_id=args.worker_id, **config_values),
+                )
+            else:
+                runtime = WorkerRuntime.with_generated_id(factory, handler, **config_values)
+            signal.signal(signal.SIGINT, lambda *_: runtime.stop())
+            signal.signal(signal.SIGTERM, lambda *_: runtime.stop())
+            if args.once:
+                print(json.dumps(runtime.run_once().__dict__, indent=2))
+            else:
+                runtime.run_forever()
+            return
         if args.command == "diagnostics":
             artifact_root = Path(os.environ.get(
                 "EGA_ARTIFACT_DIR", Path.home() / ".engineering-guru" / "artifacts"

@@ -66,3 +66,23 @@ def test_duplicate_workspace_is_rejected(repository, manager):
     manager.create(repository, "task-3")
     with pytest.raises(WorkspaceError, match="already exists"):
         manager.create(repository, "task-3")
+
+
+
+def test_workspace_creation_requires_current_lease(tmp_path, repository):
+    class Guard:
+        class Lease:
+            task_id = "task-fenced"
+        lease = Lease()
+
+        def assert_owned(self):
+            raise RuntimeError("lease expired")
+
+    artifacts = FileSystemArtifactStore(tmp_path / "guarded-artifacts")
+    manager = WorkspaceManager(
+        tmp_path / "guarded-workspaces", tmp_path / "guarded-checkpoints",
+        artifacts, lease_guard=Guard(),
+    )
+    with pytest.raises(RuntimeError, match="lease expired"):
+        manager.create(repository, "task-fenced")
+    assert not (tmp_path / "guarded-workspaces" / "task-fenced").exists()

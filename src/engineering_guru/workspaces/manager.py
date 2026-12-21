@@ -66,6 +66,7 @@ class WorkspaceManager:
         runner: GitRunner = subprocess.run,
         timeout_seconds: int = 60,
         max_diff_bytes: int = 25_000_000,
+        lease_guard=None,
     ) -> None:
         if timeout_seconds <= 0 or max_diff_bytes <= 0:
             raise ValueError("Timeout and diff limits must be positive.")
@@ -77,6 +78,7 @@ class WorkspaceManager:
         self._runner = runner
         self.timeout_seconds = timeout_seconds
         self.max_diff_bytes = max_diff_bytes
+        self.lease_guard = lease_guard
 
     @staticmethod
     def _validate_task_id(task_id: str) -> str:
@@ -121,8 +123,15 @@ class WorkspaceManager:
     def _manifest_path(self, task_id: str) -> Path:
         return self.checkpoint_root / f"{task_id}.json"
 
+    def _assert_lease(self, task_id: str) -> None:
+        if self.lease_guard is not None:
+            if self.lease_guard.lease.task_id != task_id:
+                raise WorkspaceError("Workspace operation belongs to a different task lease.")
+            self.lease_guard.assert_owned()
+
     def create(self, repository_path: str | Path, task_id: str, *, base_ref: str = "HEAD") -> WorkspaceHandle:
         task_id = self._validate_task_id(task_id)
+        self._assert_lease(task_id)
         repository = self._repository_root(repository_path)
         workspace = self.workspace_root / task_id
         manifest = self._manifest_path(task_id)
@@ -175,6 +184,7 @@ class WorkspaceManager:
         environment_image: str | None = None,
     ) -> WorkspaceCheckpoint:
         task_id = self._validate_task_id(handle.task_id)
+        self._assert_lease(task_id)
         workspace = handle.workspace_path.resolve(strict=True)
         repository = self._repository_root(handle.repository_path)
         if workspace.parent != self.workspace_root or workspace.name != task_id:
@@ -190,6 +200,7 @@ class WorkspaceManager:
             raise WorkspaceError("Workspace diff exceeds the configured checkpoint limit.")
         untracked_raw = self._run_git(workspace, ["ls-files", "--others", "--exclude-standard", "-z"])
         untracked = tuple(sorted(path.decode("utf-8", errors="replace") for path in untracked_raw.split(b"\0") if path))
+        self._assert_lease(task_id)
         diff_ref = self.artifact_store.put(diff, media_type="application/vnd.git.diff")
         checkpoint = WorkspaceCheckpoint(
             task_id=task_id, repository_path=str(repository), workspace_path=str(workspace),
@@ -197,6 +208,7 @@ class WorkspaceManager:
             untracked_paths=untracked, environment_id=environment_id,
             environment_image=environment_image, created_at=datetime.now(timezone.utc),
         )
+        self._assert_lease(task_id)
         manifest_path = self._manifest_path(task_id)
         fd, temporary_name = tempfile.mkstemp(prefix=f".{task_id}-", dir=self.checkpoint_root)
         try:
@@ -215,6 +227,7 @@ class WorkspaceManager:
     def remove(self, handle: WorkspaceHandle) -> None:
         """Remove a task worktree; caller must ensure task retention policy permits it."""
         task_id = self._validate_task_id(handle.task_id)
+        self._assert_lease(task_id)
         workspace = handle.workspace_path.resolve()
         if workspace.parent != self.workspace_root or workspace.name != task_id:
             raise WorkspaceError("Workspace handle points outside the configured workspace root.")

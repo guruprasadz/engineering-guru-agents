@@ -180,3 +180,30 @@ def test_push_credentials_are_not_embedded_in_git_arguments():
     assert "secret-token" not in " ".join(captured["command"])
     assert "secret-token" not in captured["env"]["GIT_CONFIG_VALUE_0"]
     assert "AUTHORIZATION" in captured["env"]["GIT_CONFIG_VALUE_0"]
+
+
+
+def test_delivery_rejects_lost_lease_before_push(session):
+    from engineering_guru.persistence.leases import LeaseLostError
+
+    task = make_task(session)
+
+    class Guard:
+        lease = SimpleNamespace(task_id=task.id)
+
+        def assert_owned(self):
+            raise LeaseLostError("lease expired")
+
+    client = FakeClient()
+    pusher = FakePusher()
+    service = GitHubDeliveryService(
+        client, PolicyEngine(), pusher=pusher, lease_guard=Guard(),
+    )
+    with pytest.raises(LeaseLostError):
+        service.push_and_create_pull_request(
+            session, workspace="/tmp/workspace", repository="example/repo",
+            task_id=task.id, branch=f"ega/task-{task.id}", base="main",
+            title="Deliver feature", body="Verified.", actor="delivery-agent",
+            token="short-token",
+        )
+    assert not pusher.called

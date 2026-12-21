@@ -195,10 +195,18 @@ class GitHubDeliveryService:
         policy: PolicyEngine,
         *,
         pusher: GitBranchPusher | None = None,
+        lease_guard=None,
     ) -> None:
         self.client = client
         self.policy = policy
         self.pusher = pusher or GitBranchPusher()
+        self.lease_guard = lease_guard
+
+    def _assert_lease(self, task_id: str) -> None:
+        if self.lease_guard is not None:
+            if self.lease_guard.lease.task_id != task_id:
+                raise ConflictError("Delivery operation belongs to a different task lease.")
+            self.lease_guard.assert_owned()
 
     def push_and_create_pull_request(
         self,
@@ -214,18 +222,21 @@ class GitHubDeliveryService:
         actor: str,
         token: str,
     ) -> dict[str, Any]:
+        self._assert_lease(task_id)
         resource = f"{repository}:{branch}"
         push_decision = self.policy.authorize(
             session, task_id, Capability.BRANCH_CREATE, resource, actor=actor,
         )
         if not push_decision.allowed:
             raise ConflictError(push_decision.reason)
+        self._assert_lease(task_id)
         self.pusher.push(workspace, repository, branch, token)
         pr_decision = self.policy.authorize(
             session, task_id, Capability.PULL_REQUEST_CREATE, resource, actor=actor,
         )
         if not pr_decision.allowed:
             raise ConflictError(pr_decision.reason)
+        self._assert_lease(task_id)
         try:
             return self.client.create_pull_request(
                 repository, head=branch, base=base, title=title, body=body,
@@ -246,6 +257,7 @@ class GitHubDeliveryService:
         approval_id: str,
         evidence: MergeEvidence,
     ) -> dict[str, Any]:
+        self._assert_lease(task_id)
         pr = self.client.get_pull_request(repository, pull_request_number)
         head = pr.get("head", {})
         base = pr.get("base", {})
@@ -284,6 +296,7 @@ class GitHubDeliveryService:
         )
         if not decision.allowed:
             raise ConflictError(decision.reason)
+        self._assert_lease(task_id)
         result = self.client.merge_pull_request(
             repository, pull_request_number,
             expected_head_sha=evidence.verified_head_sha,

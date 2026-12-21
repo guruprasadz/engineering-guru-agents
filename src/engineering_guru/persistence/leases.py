@@ -184,8 +184,13 @@ def release_lease(
     fencing_token: int,
     *,
     now: datetime | None = None,
+    commit: bool = True,
 ) -> None:
-    """Relinquish a live lease while preserving its token for the next owner."""
+    """Relinquish a live lease while preserving its token for the next owner.
+
+    Set commit=False when composing release with another durable operation in
+    the caller's transaction.
+    """
     current_time = _as_utc(now or utc_now())
     from engineering_guru.persistence.models import TaskLeaseRecord as LeaseRow
 
@@ -203,8 +208,9 @@ def release_lease(
     if result.rowcount != 1:
         session.rollback()
         raise LeaseLostError("Cannot release: task lease is expired or ownership token is stale.")
-    session.commit()
-    session.expire_all()
+    if commit:
+        session.commit()
+        session.expire_all()
 
 
 def get_lease(session: Session, task_id: str) -> TaskLease | None:
