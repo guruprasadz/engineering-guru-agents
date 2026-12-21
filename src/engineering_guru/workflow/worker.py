@@ -252,23 +252,32 @@ class WorkerRuntime:
         except LeaseLostError:
             outcome = "lease_lost"
         except Exception as exc:
-            outcome = "failed"
-            LOGGER.error(
-                "worker_task_failed",
-                extra={"task_id": task.id, "worker_id": self.config.worker_id,
-                       "error_type": type(exc).__name__},
-            )
-            try:
-                with self.session_factory() as session:
-                    append_event(
-                        session, task.id, "worker_failed",
-                        {"error_type": type(exc).__name__},
-                        actor=self.config.worker_id,
-                        idempotency_key=f"worker-failed-{uuid4().hex}",
+            if guard.lost:
+                outcome = "lease_lost"
+            else:
+                try:
+                    guard.assert_owned()
+                    outcome = "failed"
+                    LOGGER.error(
+                        "worker_task_failed",
+                        extra={"task_id": task.id, "worker_id": self.config.worker_id,
+                               "error_type": type(exc).__name__},
                     )
-                    session.commit()
-            except Exception:
-                LOGGER.exception("worker_failure_journal_write_failed", extra={"task_id": task.id})
+                    with self.session_factory() as session:
+                        append_event(
+                            session, task.id, "worker_failed",
+                            {"error_type": type(exc).__name__},
+                            actor=self.config.worker_id,
+                            idempotency_key=f"worker-failed-{uuid4().hex}",
+                        )
+                        session.commit()
+                except LeaseLostError:
+                    outcome = "lease_lost"
+                except Exception:
+                    LOGGER.error(
+                        "worker_failure_journal_write_failed",
+                        extra={"task_id": task.id},
+                    )
         finally:
             finished.set()
             heartbeat.join(timeout=self.config.heartbeat_interval.total_seconds() + 1)
@@ -282,11 +291,11 @@ class WorkerRuntime:
                                 actor=self.config.worker_id,
                                 idempotency_key=f"worker-succeeded-{uuid4().hex}",
                             )
-                            session.commit()
-                        with self.session_factory() as release_session:
-                            release_lease(
-                                release_session, task.id, lease.owner, lease.fencing_token,
-                            )
+                        release_lease(
+                            session, task.id, lease.owner, lease.fencing_token,
+                            commit=False,
+                        )
+                        session.commit()
                 except LeaseLostError:
                     outcome = "lease_lost"
                 except Exception as exc:
