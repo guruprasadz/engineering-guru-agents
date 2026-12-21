@@ -44,7 +44,7 @@ def test_provider_normalizes_completion_usage_and_tool_calls():
                 "content": None,
                 "tool_calls": [{
                     "id": "call-1",
-                    "function": {"name": "inspect", "arguments": "{\\"path\\":\\"src\\"}"},
+                    "function": {"name": "inspect", "arguments": json.dumps({"path": "src"})},
                 }],
             },
             "finish_reason": "tool_calls",
@@ -67,7 +67,7 @@ def test_provider_normalizes_completion_usage_and_tool_calls():
 
 def test_json_mode_is_requested_for_structured_agent_output():
     transport = FakeTransport(payload={
-        "choices": [{"message": {"content": "{\\"ok\\":true}"}, "finish_reason": "stop"}],
+        "choices": [{"message": {"content": '{"ok":true}'}, "finish_reason": "stop"}],
     })
     provider = OpenAICompatibleProvider(
         provider_id="test", base_url="https://models.example/v1", transport=transport,
