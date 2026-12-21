@@ -29,6 +29,7 @@ _DEFAULT_EFFECTS = {
     Capability.DEPENDENCY_INSTALL: PolicyEffect.ALLOW,
     Capability.BRANCH_CREATE: PolicyEffect.ALLOW,
     Capability.PULL_REQUEST_CREATE: PolicyEffect.ALLOW,
+    Capability.PULL_REQUEST_DELIVERY: PolicyEffect.REQUIRE_APPROVAL,
     Capability.MERGE: PolicyEffect.REQUIRE_APPROVAL,
     Capability.CI_MODIFY: PolicyEffect.REQUIRE_APPROVAL,
     Capability.REPOSITORY_SETTINGS_MODIFY: PolicyEffect.DENY,
