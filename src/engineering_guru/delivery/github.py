@@ -109,7 +109,7 @@ class GitHubApiClient:
         repo = self._repository(repository)
         if not re.fullmatch(r"ega/task-[A-Za-z0-9._-]{1,128}", branch):
             raise ValueError("Branch name is outside the task branch namespace")
-        if not base or any(character in base for character in "\\r\\n\\0"):
+        if not base or any(character in base for character in "\r\n\0"):
             raise ValueError("Base branch must be a non-empty single-line value")
         owner = repo.split("/", 1)[0]
         query = urlencode({
