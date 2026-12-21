@@ -2,13 +2,17 @@
 
 import argparse
 import json
+import os
 import sys
+from pathlib import Path
 
 from engineering_guru.application.services import (
     create_project, create_task, get_project, get_task, list_projects, transition_task,
 )
 from engineering_guru.domain.errors import EngineeringGuruError
 from engineering_guru.domain.models import StateTransition, TaskState
+from engineering_guru.health import run_diagnostics
+from engineering_guru.observability.telemetry import configure_logging
 from engineering_guru.persistence.database import (
     create_database_engine, create_session_factory, initialize_database,
 )
@@ -27,6 +31,9 @@ def _parser() -> argparse.ArgumentParser:
     project_commands.add_parser("list", help="List registered projects")
     project_inspect = project_commands.add_parser("inspect", help="Inspect a registered repository")
     project_inspect.add_argument("project_id")
+
+    diagnostics = commands.add_parser("diagnostics", help="Check local runtime dependencies")
+    diagnostics.add_argument("--require-docker", action="store_true")
 
     task = commands.add_parser("task", help="Manage engineering tasks")
     task_commands = task.add_subparsers(dest="task_command", required=True)
@@ -54,10 +61,22 @@ def _serialize(value):
 
 def main() -> None:
     args = _parser().parse_args()
+    configure_logging()
     engine = create_database_engine()
     try:
         initialize_database(engine)
         factory = create_session_factory(engine)
+        if args.command == "diagnostics":
+            artifact_root = Path(os.environ.get(
+                "EGA_ARTIFACT_DIR", Path.home() / ".engineering-guru" / "artifacts"
+            ))
+            result = run_diagnostics(
+                engine, artifact_root=artifact_root, require_docker=args.require_docker,
+            )
+            print(json.dumps(_serialize(result), indent=2))
+            if result.status != "healthy":
+                raise SystemExit(1)
+            return
         with factory() as session:
             if args.command == "project" and args.project_command == "create":
                 result = create_project(session, args.name, args.repository)
