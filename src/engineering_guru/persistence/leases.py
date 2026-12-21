@@ -1,9 +1,9 @@
 """Durable task leases with ownership fencing for concurrent workers.
 
-A lease is an advisory ownership record. Every successful acquisition or
-re-acquisition increments the fencing token. Workers must present both the
-owner and fencing token when renewing or releasing a lease, so a worker whose
-lease expired cannot mutate lease state after another worker takes ownership.
+A lease is an ownership record. A new lease starts at fencing token one; expiry
+and takeover increment the token. Workers must present both the owner and fencing
+token when renewing or releasing a lease, so delayed work from a previous owner
+cannot mutate lease state after another worker takes ownership.
 """
 
 from __future__ import annotations
@@ -39,10 +39,6 @@ class TaskLease:
     fencing_token: int
     acquired_at: datetime
     expires_at: datetime
-
-
-class TaskLeaseRecord:
-    """Namespace retained for type documentation; the ORM model lives in models.py."""
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -115,6 +111,7 @@ def acquire_lease(
         return _lease_from_record(existing)
 
     if existing_expiry > current_time:
+        session.rollback()
         raise LeaseHeldError(
             f"Task {task_id} is leased by another worker until {existing_expiry.isoformat()}."
         )
