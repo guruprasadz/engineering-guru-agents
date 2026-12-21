@@ -90,6 +90,7 @@ def test_task_survives_workspace_recovery_and_completes_approved_delivery(tmp_pa
         (handle.workspace_path / "health.py").write_text(
             "def health():\n    return {'status': 'ok'}\n", encoding="utf-8"
         )
+        git(handle.workspace_path, "add", "health.py")
         checkpoint = workspaces.checkpoint(handle)
         sequence = orchestrator.record_checkpoint(
             session, task.id, current_step="delivery",
