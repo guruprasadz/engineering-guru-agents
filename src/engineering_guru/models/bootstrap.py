@@ -49,9 +49,21 @@ def _non_negative_float(env: Mapping[str, str], name: str) -> float:
         value = float(raw)
     except ValueError as exc:
         raise ModelBootstrapError(f"{name} must be a non-negative number.") from exc
-    if value < 0:
-        raise ModelBootstrapError(f"{name} must be a non-negative number.")
+    if not 0 <= value < float("inf"):
+        raise ModelBootstrapError(f"{name} must be a finite non-negative number.")
     return value
+
+
+def _boolean(env: Mapping[str, str], name: str, *, default: bool | None = None) -> bool:
+    raw = env.get(name)
+    if raw is None and default is not None:
+        return default
+    if raw is None:
+        raise ModelBootstrapError(f"Missing required model configuration: {name}.")
+    normalized = raw.strip().lower()
+    if normalized not in {"true", "false"}:
+        raise ModelBootstrapError(f"{name} must be either 'true' or 'false'.")
+    return normalized == "true"
 
 
 def _classifications(env: Mapping[str, str]) -> frozenset[DataClassification]:
@@ -94,9 +106,9 @@ def build_model_gateway(
         model_version=model_version,
         capabilities=ModelCapabilities(
             context_window_tokens=_positive_int(values, "EGA_MODEL_CONTEXT_WINDOW"),
-            supports_structured_output=values.get("EGA_MODEL_STRUCTURED_OUTPUT", "").lower() == "true",
-            supports_tool_calling=values.get("EGA_MODEL_TOOL_CALLING", "").lower() == "true",
-            supports_system_messages=values.get("EGA_MODEL_SYSTEM_MESSAGES", "true").lower() == "true",
+            supports_structured_output=_boolean(values, "EGA_MODEL_STRUCTURED_OUTPUT"),
+            supports_tool_calling=_boolean(values, "EGA_MODEL_TOOL_CALLING"),
+            supports_system_messages=_boolean(values, "EGA_MODEL_SYSTEM_MESSAGES", default=True),
             reasoning_efforts=frozenset(
                 item.strip() for item in values.get("EGA_MODEL_REASONING_EFFORTS", "").split(",")
                 if item.strip()
