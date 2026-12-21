@@ -81,7 +81,7 @@ class OpenAICompatibleProvider(ModelProvider):
             raise ValueError("Model endpoint must use HTTPS (HTTP is allowed only for localhost).")
         if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ValueError("Model endpoint URL is invalid or contains credentials.")
-        if api_key is not None and any(c in api_key for c in "\\r\\n"):
+        if api_key is not None and any(c in api_key for c in "\r\n"):
             raise ValueError("API key must be a single-line value")
         self._provider_id = provider_id
         self._endpoint = base_url.rstrip("/") + "/chat/completions"
