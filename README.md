@@ -33,6 +33,9 @@ A model-agnostic, autonomous software engineering platform that understands repo
 - [Phase 15 operational hardening and runbooks](docs/implementation/phase-15-operational-hardening.md)
 - [Phase 16 durable worker leases and ownership fencing](docs/implementation/phase-16-worker-leases.md)
 - [Phase 17 lease-aware worker runtime](docs/implementation/phase-17-lease-aware-workers.md)\n- [Phase 18 autonomous engineering pipeline](docs/implementation/phase-18-autonomous-engineering-pipeline.md)\n- [Phase 19 production pipeline composition](docs/implementation/phase-19-production-pipeline-composition.md)
+- [Phase 20 OpenAI-compatible model provider](docs/implementation/phase-20-openai-compatible-provider.md)
+- [Phase 21 workspace execution integration](docs/implementation/phase-21-workspace-execution-integration.md)
+- [Phases 22–25 review, delivery, integration testing, and operations](docs/implementation/phases-22-25-production-readiness.md)
 
 ### Architecture decision records
 - [ADR-001: Python modular monolith](docs/decisions/ADR-001-application-architecture.md)

@@ -1,4 +1,3 @@
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -8,7 +7,7 @@ from engineering_guru.agents.contracts import (
 )
 from engineering_guru.execution.contracts import CommandResult
 from engineering_guru.execution.workspace_runner import (
-    WorkspaceExecutionAdapter, WorkspaceExecutionError,
+    WorkspaceExecutionAdapter,
 )
 
 
