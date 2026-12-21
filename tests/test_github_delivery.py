@@ -154,11 +154,16 @@ def test_merge_requires_approval_even_when_ci_and_review_pass(session):
         required_check_names=("ci",), acceptance_criteria_complete=True,
         blocking_findings=0,
     )
+    pending = service.policy.request_approval(
+        session, task.id, Capability.MERGE,
+        f"example/repo:pull/42:head/{evidence.verified_head_sha}",
+        requested_by="agent", reason="Awaiting approval", idempotency_key="pending-merge",
+    )
     with pytest.raises(ConflictError):
         service.merge_if_eligible(
             session, repository="example/repo", pull_request_number=42,
             task_id=task.id, actor="delivery-service",
-            approval_id="missing-approval", evidence=evidence,
+            approval_id=pending.approval_id, evidence=evidence,
         )
 
 
