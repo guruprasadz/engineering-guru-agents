@@ -140,13 +140,19 @@ class DefaultRuntime:
         self.verifier = None
         self.review_agent = None
         self.policy = PolicyEngine()
-        self.github_token = self.env.get("GITHUB_TOKEN", "").strip()
+        self.github_token = _required("GITHUB_TOKEN", self.env)
         self.actor = self.env.get("EGA_POLICY_ACTOR", "engineering-guru-worker").strip()
         self.base_branch = self.env.get("EGA_GITHUB_BASE_BRANCH", "main").strip()
         if not self.actor:
             raise ValueError("EGA_POLICY_ACTOR must not be empty.")
         self.execution_image = _required("EGA_EXECUTION_IMAGE", self.env)
         self.verification_commands = self._commands(self.env)
+        try:
+            model_context_window = int(self.env.get("EGA_MODEL_CONTEXT_WINDOW", "16384"))
+        except ValueError as exc:
+            raise ValueError("EGA_MODEL_CONTEXT_WINDOW must be a positive integer.") from exc
+        if model_context_window < 8192:
+            raise ValueError("The default agents require EGA_MODEL_CONTEXT_WINDOW of at least 8192.")
         allowed_images = {self.execution_image}
         self.execution = execution_provider or DockerExecutionProvider(allowed_images=allowed_images)
         self.artifacts = FileSystemArtifactStore(
@@ -412,8 +418,6 @@ class DefaultRuntime:
                 return decision.allowed
 
         def deliver(task: TaskData, guard: object, context: object) -> dict[str, Any]:
-            if not self.github_token:
-                raise ValueError("GITHUB_TOKEN is required after explicit delivery approval.")
             implementation = context.previous_results.get("implementation")
             if not implementation:
                 raise RuntimeError("Delivery requires a durable implementation result.")
