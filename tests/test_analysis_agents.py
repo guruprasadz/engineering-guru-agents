@@ -90,7 +90,7 @@ def test_requirements_analyst_rejects_blank_objective():
     gateway = FakeGateway("{}")
     with pytest.raises(ValueError, match="objective"):
         RequirementsAnalystAgent(gateway).run(
-            "  ", RepositoryAnalysis(summary=""), task_id="task-4"
+            "  ", RepositoryAnalysis(summary="Python API"), task_id="task-4"
         )
 
 
