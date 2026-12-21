@@ -12,12 +12,12 @@ def test_fresh_database_is_created_from_migrations():
     try:
         initialize_database(engine)
         inspector = inspect(engine)
-        assert {"projects", "tasks", "state_events", "alembic_version"} <= set(
+        assert {"projects", "tasks", "state_events", "workflow_events", "alembic_version"} <= set(
             inspector.get_table_names()
         )
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert revision == "0001_initial_schema"
+        assert revision == "0002_workflow_journal"
     finally:
         engine.dispose()
 
