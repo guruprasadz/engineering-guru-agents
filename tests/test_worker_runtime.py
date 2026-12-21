@@ -5,7 +5,7 @@ import time
 import pytest
 
 from engineering_guru.application.services import create_project, create_task
-from engineering_guru.domain.models import TaskState
+from engineering_guru.domain.models import StateTransition, TaskState
 from engineering_guru.persistence.database import (
     Base, create_database_engine, create_session_factory,
 )
@@ -22,6 +22,21 @@ def database():
         project = create_project(session, "worker", "https://github.com/example/repo")
         task = create_task(session, project.id, "Run worker")
         task_id = task.id
+        current = TaskState.RECEIVED
+        version = 0
+        for target in (
+            TaskState.DISCOVERY, TaskState.SPECIFICATION,
+            TaskState.PLANNING, TaskState.READY,
+        ):
+            task = __import__("engineering_guru.application.services", fromlist=["transition_task"]).transition_task(
+                session,
+                StateTransition(
+                    task_id=task_id, from_state=current, to_state=target,
+                    expected_version=version, reason="Prepare worker fixture",
+                ),
+            )
+            current = target
+            version += 1
     try:
         yield factory, task_id
     finally:
@@ -76,7 +91,6 @@ def test_worker_records_failure_and_releases_lease(database):
 
 def test_two_workers_do_not_process_same_live_task(database):
     factory, task_id = database
-    barrier = threading.Barrier(2)
     calls = []
 
     def handler(task, guard):
