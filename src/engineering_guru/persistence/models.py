@@ -1,4 +1,4 @@
-"""Initial relational persistence mappings."""
+"""Initial relational persistence mappings and append-only workflow journal."""
 
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -33,10 +33,14 @@ class TaskRecord(Base):
     objective: Mapped[str] = mapped_column(Text, nullable=False)
     state: Mapped[str] = mapped_column(String(24), default=TaskState.RECEIVED.value, nullable=False)
     state_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    event_sequence: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
     project: Mapped[ProjectRecord] = relationship(back_populates="tasks")
+    workflow_events: Mapped[list["WorkflowEventRecord"]] = relationship(
+        back_populates="task", order_by="WorkflowEventRecord.sequence"
+    )
 
 
 class StateEventRecord(Base):
@@ -50,3 +54,30 @@ class StateEventRecord(Base):
     to_version: Mapped[int] = mapped_column(Integer, nullable=False)
     reason: Mapped[str] = mapped_column(String(2000), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class WorkflowEventRecord(Base):
+    __tablename__ = "workflow_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id", ondelete="RESTRICT"), nullable=False, index=True)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    from_state: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    to_state: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    payload: Mapped[str] = mapped_column(Text, nullable=False)
+    actor: Mapped[str] = mapped_column(String(120), nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    correlation_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    task: Mapped[TaskRecord] = relationship(back_populates="workflow_events")
+
+    __table_args__ = (
+        __import__("sqlalchemy").UniqueConstraint(
+            "task_id", "sequence", name="uq_workflow_event_task_sequence"
+        ),
+        __import__("sqlalchemy").UniqueConstraint(
+            "task_id", "idempotency_key", name="uq_workflow_event_idempotency"
+        ),
+    )
