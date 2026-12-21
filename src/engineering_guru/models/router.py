@@ -50,9 +50,11 @@ class ModelRouter:
                 "and cost constraints. The router will not silently relax requirements."
             )
 
-        best_quality = max(model.quality_score for model in eligible)
         best_latency = min(model.typical_latency_ms for model in eligible)
-        costs = [estimated_max_cost(model, 1_000_000) for model in eligible]
+        costs = [
+            (model.input_cost_per_million_tokens + model.output_cost_per_million_tokens) / 2
+            for model in eligible
+        ]
         best_cost = min(costs)
 
         def score(model: ModelDescriptor) -> float:
