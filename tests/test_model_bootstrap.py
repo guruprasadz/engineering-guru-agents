@@ -29,9 +29,7 @@ def test_bootstrap_registers_only_explicit_provider_and_model():
     descriptor = registry.get_model("openai", "configured-model")
     assert descriptor.capabilities.context_window_tokens == 32000
     assert descriptor.capabilities.supports_structured_output
-    assert descriptor.capabilities.accepted_data_classifications == {
-        "public", "internal"
-    }
+    assert descriptor.capabilities.accepted_data_classifications == {"public", "internal"}
     assert registry.get_provider("openai").provider_id == "openai"
     assert gateway is not None
 
@@ -66,6 +64,8 @@ def test_bootstrap_fails_closed_when_required_configuration_is_missing(missing):
         ("EGA_MODEL_QUALITY_SCORE", "1.1"),
         ("EGA_MODEL_INPUT_COST_PER_MILLION", "-0.1"),
         ("EGA_MODEL_ACCEPTED_CLASSIFICATIONS", "public,top-secret"),
+        ("EGA_MODEL_STRUCTURED_OUTPUT", "yes"),
+        ("EGA_MODEL_TOOL_CALLING", "sometimes"),
     ],
 )
 def test_bootstrap_rejects_invalid_or_unknown_metadata(key, value):
