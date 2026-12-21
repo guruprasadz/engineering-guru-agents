@@ -14,8 +14,8 @@ from engineering_guru.workflow.worker import LeaseGuard, WorkerConfig, WorkerRun
 
 
 @pytest.fixture
-def database():
-    engine = create_database_engine("sqlite://")
+def database(tmp_path):
+    engine = create_database_engine(f"sqlite:///{tmp_path / 'worker.db'}")
     Base.metadata.create_all(engine)
     factory = create_session_factory(engine)
     with factory() as session:
@@ -162,3 +162,27 @@ def test_worker_failure_uses_retry_backoff(database):
     second = runtime.run_once()
     assert first.failed == 1
     assert second.claimed == 0
+
+
+
+def test_worker_renews_lease_during_long_handler(database):
+    factory, task_id = database
+    observed = []
+
+    def handler(task, guard):
+        time.sleep(0.18)
+        guard.assert_owned()
+        observed.append(task.id)
+
+    runtime = WorkerRuntime(
+        factory, handler,
+        WorkerConfig(
+            worker_id="worker-heartbeat",
+            lease_ttl=timedelta(milliseconds=100),
+            heartbeat_interval=timedelta(milliseconds=25),
+            max_concurrency=1,
+        ),
+    )
+    result = runtime.run_once()
+    assert result.succeeded == 1
+    assert observed == [task_id]
