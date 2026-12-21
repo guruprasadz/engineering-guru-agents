@@ -8,9 +8,10 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.engine import Engine
 
-from engineering_guru.artifacts.store import FileSystemArtifactStore
+from engineering_guru.artifacts.store import ArtifactIntegrityError, FileSystemArtifactStore
 
 
 class ComponentHealth(BaseModel):
@@ -58,7 +59,7 @@ def run_diagnostics(
                 name="artifact_store", status="healthy",
                 detail="Artifact write and integrity-checked read succeeded.",
             ))
-        except Exception:
+        except (OSError, ValueError, ArtifactIntegrityError):
             components.append(ComponentHealth(
                 name="artifact_store", status="unhealthy",
                 detail="Artifact storage write/read check failed.",
