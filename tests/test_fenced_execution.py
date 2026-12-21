@@ -13,8 +13,10 @@ class FakeGuard:
         from types import SimpleNamespace
         self.lease = SimpleNamespace(task_id=task_id)
         self.valid = True
+        self.lost = False
     def assert_owned(self):
         if not self.valid:
+            self.lost = True
             raise LeaseLostError("expired")
 
 
