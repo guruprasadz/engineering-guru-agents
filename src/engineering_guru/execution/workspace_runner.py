@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 import tempfile
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Iterable
 
 from engineering_guru.agents.contracts import (
