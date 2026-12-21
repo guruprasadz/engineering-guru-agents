@@ -81,3 +81,6 @@ Run `ega diagnostics` to check database connectivity, artifact write/read integr
 Docker is not a complete hostile multi-tenant boundary. A compromised Docker daemon or host can compromise the control plane. Before accepting hostile public repositories in a multi-tenant hosted service, use hardened worker isolation (for example, microVMs), network egress controls, output quotas, credential brokering, and independent security review.
 
 This release is operationally documented but is not yet a managed production service. It lacks distributed metrics export, alert routing, worker leases/heartbeats, automated backup scheduling, multi-tenant identity/SSO, and a hardened cloud execution runtime.
+
+
+CI runs repository-wide Ruff Pyflakes checks (`ruff check . --select F`) on Python 3.11, 3.12, and 3.13. Broader style/import modernization is intentionally not enforced until the existing codebase is consistently formatted.
