@@ -5,13 +5,14 @@ import json
 import sys
 
 from engineering_guru.application.services import (
-    create_project, create_task, get_task, list_projects, transition_task,
+    create_project, create_task, get_project, get_task, list_projects, transition_task,
 )
 from engineering_guru.domain.errors import EngineeringGuruError
 from engineering_guru.domain.models import StateTransition, TaskState
 from engineering_guru.persistence.database import (
     create_database_engine, create_session_factory, initialize_database,
 )
+from engineering_guru.repository.git import GitRepositoryReader, RepositoryInspectionError
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -24,6 +25,8 @@ def _parser() -> argparse.ArgumentParser:
     project_create.add_argument("--name", required=True)
     project_create.add_argument("--repository", required=True)
     project_commands.add_parser("list", help="List registered projects")
+    project_inspect = project_commands.add_parser("inspect", help="Inspect a registered repository")
+    project_inspect.add_argument("project_id")
 
     task = commands.add_parser("task", help="Manage engineering tasks")
     task_commands = task.add_subparsers(dest="task_command", required=True)
@@ -52,15 +55,17 @@ def _serialize(value):
 def main() -> None:
     args = _parser().parse_args()
     engine = create_database_engine()
-    initialize_database(engine)
-    factory = create_session_factory(engine)
-
     try:
+        initialize_database(engine)
+        factory = create_session_factory(engine)
         with factory() as session:
             if args.command == "project" and args.project_command == "create":
                 result = create_project(session, args.name, args.repository)
             elif args.command == "project" and args.project_command == "list":
                 result = list_projects(session)
+            elif args.command == "project" and args.project_command == "inspect":
+                project = get_project(session, args.project_id)
+                result = GitRepositoryReader().inspect(project.repository_url)
             elif args.command == "task" and args.task_command == "create":
                 result = create_task(session, args.project_id, args.objective)
             elif args.command == "task" and args.task_command == "show":
@@ -76,7 +81,7 @@ def main() -> None:
             else:
                 raise RuntimeError("Unsupported command.")
         print(json.dumps(_serialize(result), indent=2))
-    except (EngineeringGuruError, ValueError) as exc:
+    except (EngineeringGuruError, RepositoryInspectionError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     finally:

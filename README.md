@@ -18,6 +18,8 @@ A model-agnostic, autonomous software engineering platform that understands repo
 - [Control plane and agent architecture](docs/architecture/control-plane-and-agents.md)
 - [Workflow lifecycle and execution runtime](docs/architecture/workflow-and-execution.md)
 - [Phase 3 executable foundation](docs/implementation/phase-3-foundation.md)
+- [Phase 3.1 migrations and CI](docs/implementation/phase-3-1-migrations-and-ci.md)
+- [Phase 4 repository intelligence](docs/implementation/phase-4-repository-intelligence.md)
 
 ### Architecture decision records
 - [ADR-001: Python modular monolith](docs/decisions/ADR-001-application-architecture.md)
@@ -42,7 +44,13 @@ Register a repository:
 
     ega project create --name my-project --repository https://github.com/owner/repository
 
-Create a task with the project ID returned by the previous command:
+Inspect the registered repository:
+
+    ega project inspect PROJECT_ID
+
+Inspection is read-only. It pins the profile to a Git commit and does not run repository scripts, builds, tests, or package hooks. The first version supports public HTTPS repositories hosted on GitHub, GitLab, and Bitbucket.
+
+Create a task with the project ID returned by the registration command:
 
     ega task create --project-id PROJECT_ID --objective "Add a health endpoint"
 
@@ -54,4 +62,4 @@ Inspect task state:
 Development proceeds through small, independently reviewable phases. Each phase defines scope, decisions, acceptance criteria, and validation before implementation. Documentation describes proposed design; implementation status is stated separately.
 
 ## Status
-The executable foundation supports project registration, task creation, task status retrieval, and validated state transitions. Agent execution, repository inspection, Docker isolation, and GitHub delivery are not implemented yet.
+The executable foundation supports project registration, read-only repository inspection, task creation, task status retrieval, and validated state transitions. Agent execution, Docker isolation, and GitHub delivery are not implemented yet.
