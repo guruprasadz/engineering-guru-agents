@@ -63,11 +63,10 @@ def test_approval_is_bound_to_task_capability_and_exact_resource(session):
         requested_by="agent", reason="Merge validated work", idempotency_key="merge-1",
     )
     assert request.status == ApprovalStatus.PENDING
-    with pytest.raises(ConflictError):
-        engine.authorize(
-            session, task.id, Capability.MERGE, "repo:example/repo#other",
-            actor="release-manager", approval_id=request.approval_id,
-        )
+    assert not engine.authorize(
+        session, task.id, Capability.MERGE, "repo:example/repo#other",
+        actor="release-manager", approval_id=request.approval_id,
+    ).allowed
     assert not engine.authorize(
         session, task.id, Capability.MERGE, "repo:example/repo#branch",
         actor="release-manager", approval_id=request.approval_id,
