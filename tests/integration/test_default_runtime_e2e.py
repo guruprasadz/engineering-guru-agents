@@ -17,7 +17,7 @@ from engineering_guru.execution.contracts import (
 from engineering_guru.models.contracts import ModelResponse
 from engineering_guru.persistence.database import Base, create_database_engine
 from engineering_guru.policy.engine import PolicyEngine
-from engineering_guru.policy.models import Capability
+from engineering_guru.policy.models import ApprovalStatus, Capability
 from engineering_guru.repository.models import RepositoryProfile
 from engineering_guru.workflow.default_runtime import build_default_worker
 from engineering_guru.workflow.worker import WorkerConfig
@@ -244,11 +244,13 @@ def test_default_runtime_processes_two_unrelated_repositories(tmp_path):
                 requested_by="engineering-operator", reason="Approve reviewed delivery",
                 idempotency_key=f"delivery:{task.id}",
             )
-            policy.decide_approval(
+            approved = policy.decide_approval(
                 session, request.approval_id, approved=True,
                 decided_by="release-approver", reason="Approval granted after review",
             )
+            assert approved.status == ApprovalStatus.APPROVED
             current = get_task(session, task.id)
+        assert worker.handler._pipeline._services.delivery_authorized(current, Guard(task.id))
         worker.handler(current, Guard(task.id))
         with sessions() as session:
             assert get_task(session, task.id).state == TaskState.COMPLETED
