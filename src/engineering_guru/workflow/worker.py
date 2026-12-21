@@ -35,7 +35,13 @@ from engineering_guru.persistence.models import TaskRecord, TaskLeaseRecord
 from engineering_guru.application.services import _task_data
 
 LOGGER = logging.getLogger(__name__)
-_TERMINAL_STATES = (TaskState.COMPLETED.value, TaskState.FAILED.value, TaskState.CANCELLED.value)
+_CLAIMABLE_STATES = (
+    TaskState.READY.value,
+    TaskState.IMPLEMENTING.value,
+    TaskState.VERIFYING.value,
+    TaskState.REVIEWING.value,
+    TaskState.DELIVERING.value,
+)
 
 
 class TaskHandler(Protocol):
@@ -53,7 +59,7 @@ class WorkerConfig:
     batch_size: int = 8
 
     def __post_init__(self) -> None:
-        if not self.worker_id.strip() or len(self.worker_id) > 120:
+        if not self.worker_id.strip() or len(self.worker_id) > 80:
             raise ValueError("worker_id must contain 1 to 120 characters")
         if self.lease_ttl.total_seconds() <= 0:
             raise ValueError("lease_ttl must be positive")
@@ -145,6 +151,9 @@ class WorkerRuntime:
         self.session_factory = session_factory
         self.handler = handler
         self.config = config
+        # A process-unique owner prevents two processes configured with the same
+        # human-readable worker_id from sharing the idempotent same-owner lease.
+        self.owner = f"{config.worker_id}:{uuid4().hex[:24]}"
         self._stop = threading.Event()
 
     @classmethod
@@ -159,10 +168,7 @@ class WorkerRuntime:
         self._stop.set()
 
     def _claim_candidates(self) -> list[tuple[TaskData, TaskLease]]:
-        eligible = [
-            state.value for state in TaskState
-            if state.value not in _TERMINAL_STATES
-        ]
+        eligible = _CLAIMABLE_STATES
         with self.session_factory() as session:
             records = session.scalars(
                 select(TaskRecord)
@@ -179,7 +185,7 @@ class WorkerRuntime:
             try:
                 with self.session_factory() as session:
                     lease = acquire_lease(
-                        session, task.id, self.config.worker_id,
+                        session, task.id, self.owner,
                         ttl=self.config.lease_ttl,
                     )
                 claimed.append((task, lease))
@@ -216,15 +222,16 @@ class WorkerRuntime:
             outcome = "lease_lost"
         except Exception as exc:
             outcome = "failed"
-            LOGGER.exception(
+            LOGGER.error(
                 "worker_task_failed",
-                extra={"task_id": task.id, "worker_id": self.config.worker_id},
+                extra={"task_id": task.id, "worker_id": self.config.worker_id,
+                       "error_type": type(exc).__name__},
             )
             try:
                 with self.session_factory() as session:
                     append_event(
                         session, task.id, "worker_failed",
-                        {"error_type": type(exc).__name__, "message": str(exc)[:1000]},
+                        {"error_type": type(exc).__name__},
                         actor=self.config.worker_id,
                         idempotency_key=f"worker-failed-{uuid4().hex}",
                     )
@@ -237,9 +244,18 @@ class WorkerRuntime:
             if not guard.lost:
                 try:
                     with self.session_factory() as session:
-                        release_lease(
-                            session, task.id, lease.owner, lease.fencing_token,
-                        )
+                        if outcome == "succeeded":
+                            append_event(
+                                session, task.id, "worker_succeeded",
+                                {"worker_id": self.config.worker_id},
+                                actor=self.config.worker_id,
+                                idempotency_key=f"worker-succeeded-{uuid4().hex}",
+                            )
+                            session.commit()
+                        with self.session_factory() as release_session:
+                            release_lease(
+                                release_session, task.id, lease.owner, lease.fencing_token,
+                            )
                 except LeaseLostError:
                     outcome = "lease_lost"
         return outcome
