@@ -33,7 +33,7 @@ def test_evaluation_harness_persists_run_as_content_addressed_artifact(tmp_path)
     )
     restored = harness.artifact_store.get(reference)
     assert run.case_id == "python-bug-001"
-    assert b'"completed":true' in restored
+    assert b'"completed": true' in restored
     assert reference.digest
 
 
