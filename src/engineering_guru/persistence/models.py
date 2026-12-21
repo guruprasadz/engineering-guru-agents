@@ -81,3 +81,44 @@ class WorkflowEventRecord(Base):
             "task_id", "idempotency_key", name="uq_workflow_event_idempotency"
         ),
     )
+
+
+
+class PolicyApprovalRecord(Base):
+    __tablename__ = "policy_approvals"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id", ondelete="RESTRICT"), nullable=False, index=True)
+    capability: Mapped[str] = mapped_column(String(80), nullable=False)
+    resource: Mapped[str] = mapped_column(String(2048), nullable=False)
+    requested_by: Mapped[str] = mapped_column(String(120), nullable=False)
+    request_reason: Mapped[str] = mapped_column(String(2000), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    decided_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    decision_reason: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("task_id", "idempotency_key", name="uq_policy_approval_idempotency"),
+    )
+
+
+class PolicyDecisionRecord(Base):
+    __tablename__ = "policy_decisions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id", ondelete="RESTRICT"), nullable=False, index=True)
+    capability: Mapped[str] = mapped_column(String(80), nullable=False)
+    resource: Mapped[str] = mapped_column(String(2048), nullable=False)
+    actor: Mapped[str] = mapped_column(String(120), nullable=False)
+    allowed: Mapped[bool] = mapped_column(nullable=False)
+    effect: Mapped[str] = mapped_column(String(24), nullable=False)
+    reason: Mapped[str] = mapped_column(String(2000), nullable=False)
+    policy_version: Mapped[str] = mapped_column(String(80), nullable=False)
+    approval_id: Mapped[str | None] = mapped_column(
+        ForeignKey("policy_approvals.id", ondelete="RESTRICT"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
