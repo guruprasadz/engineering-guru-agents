@@ -12,7 +12,6 @@ from engineering_guru.models.contracts import (
     ModelRequest,
     ModelResponse,
     ModelRunRecord,
-    ModelSelection,
     ModelUsage,
     ProviderError,
     ProviderErrorKind,
