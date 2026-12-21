@@ -30,9 +30,9 @@ class GitRepositoryReader:
 
     @classmethod
     def _validate_url(cls, repository_url: str) -> str:
-        clean_url = repository_url.strip()
-        if any(character in clean_url for character in ("\n", "\r", "\0")):
+        if any(character in repository_url for character in ("\n", "\r", "\0")):
             raise RepositoryInspectionError("Repository URL contains invalid control characters.")
+        clean_url = repository_url.strip()
         try:
             parsed = urlsplit(clean_url)
             port = parsed.port
