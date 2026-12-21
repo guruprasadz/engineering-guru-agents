@@ -111,6 +111,12 @@ capability, and resource before pushing a branch and opening a pull request.
 Approval to create a pull request does not authorize merging. The runtime does
 not automatically merge pull requests.
 
+**Identity limitation:** the current CLI records the operator identities supplied
+through `--requested-by` and `--decided-by`; it does not authenticate those
+identities. Restrict access to the control-plane host and CLI to trusted
+operators. An authenticated SSO/identity-provider integration is required
+before exposing approval operations to multiple remote users.
+
 ## Runtime behavior and security boundaries
 
 1. The worker loads the registered project and inspects a pinned repository
