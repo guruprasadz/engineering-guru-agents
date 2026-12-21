@@ -224,9 +224,9 @@ class DefaultRuntime:
         current = _git(["rev-parse", "HEAD"], cwd=destination)
         if current != profile.commit_sha:
             _git(["fetch", "--depth", "1", "origin", profile.commit_sha], cwd=destination)
-            _git(["checkout", "--detach", profile.commit_sha], cwd=destination)
-        if _git(["rev-parse", "HEAD"], cwd=destination) != profile.commit_sha:
-            raise RuntimeError("Repository checkout does not match the pinned inspection profile.")
+        object_type = _git(["cat-file", "-t", profile.commit_sha], cwd=destination)
+        if object_type != "commit":
+            raise RuntimeError("Pinned repository profile does not resolve to a commit object.")
         return repository, destination, profile
 
     def _source_context(self, root: Path, profile: RepositoryProfile) -> str:
