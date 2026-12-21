@@ -43,7 +43,7 @@ def run_diagnostics(
         components.append(ComponentHealth(
             name="database", status="healthy", detail="Database connection succeeded."
         ))
-    except Exception:
+    except SQLAlchemyError:
         components.append(ComponentHealth(
             name="database", status="unhealthy", detail="Database connection failed."
         ))
