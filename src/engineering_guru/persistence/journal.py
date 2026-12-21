@@ -31,7 +31,7 @@ def append_event(
             WorkflowEventRecord.idempotency_key == idempotency_key,
         ))
         if existing is not None:
-            expected = (event_type, json.dumps(payload, sort_keys=True), from_state, to_state)
+            expected = (event_type, json.dumps(payload, sort_keys=True, separators=(",", ":")), from_state, to_state)
             actual = (existing.event_type, existing.payload, existing.from_state, existing.to_state)
             if expected != actual:
                 raise ConflictError("Idempotency key was already used for a different event.")
