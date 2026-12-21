@@ -1,5 +1,6 @@
 """GitHub delivery policy, evidence, and credential handling tests."""
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from engineering_guru.application.services import create_project, create_task
 from engineering_guru.domain.errors import ConflictError
 from engineering_guru.delivery.github import (
-    GitBranchPusher, GitHubDeliveryService, MergeEvidence,
+    GitBranchPusher, GitHubApiClient, GitHubDeliveryService, MergeEvidence,
 )
 from engineering_guru.persistence.database import Base, create_database_engine, create_session_factory
 from engineering_guru.policy.engine import PolicyEngine
@@ -207,3 +208,43 @@ def test_delivery_rejects_lost_lease_before_push(session):
             token="short-token",
         )
     assert not pusher.called
+
+
+def test_open_pull_request_lookup_matches_exact_branch_and_base():
+    class Transport:
+        def __init__(self):
+            self.url = None
+
+        def request(self, method, url, headers, body):
+            self.url = url
+            payload = [{
+                "number": 17, "state": "open", "html_url": "https://github.com/example/repo/pull/17",
+                "head": {"ref": "ega/task-task-1"},
+                "base": {"ref": "main"},
+            }]
+            return 200, json.dumps(payload).encode()
+
+    transport = Transport()
+    client = GitHubApiClient("token", transport=transport)
+    result = client.find_open_pull_request(
+        "example/repo", branch="ega/task-task-1", base="main",
+    )
+    assert result["number"] == 17
+    assert "head=example%3Aega%2Ftask-task-1" in transport.url
+    assert "base=main" in transport.url
+
+
+def test_open_pull_request_lookup_rejects_multiple_matches():
+    class Transport:
+        def request(self, method, url, headers, body):
+            payload = [
+                {"state": "open", "head": {"ref": "ega/task-task-2"}, "base": {"ref": "main"}},
+                {"state": "open", "head": {"ref": "ega/task-task-2"}, "base": {"ref": "main"}},
+            ]
+            return 200, json.dumps(payload).encode()
+
+    client = GitHubApiClient("token", transport=Transport())
+    with pytest.raises(Exception, match="Multiple open pull requests"):
+        client.find_open_pull_request(
+            "example/repo", branch="ega/task-task-2", base="main",
+        )
