@@ -23,6 +23,7 @@ from engineering_guru.agents.contracts import (
 )
 from engineering_guru.agents.implementation import ImplementationAgent
 from engineering_guru.agents.requirements_analyst import RequirementsAnalystAgent
+from engineering_guru.agents.repository_analyst import RepositoryAnalystAgent
 from engineering_guru.agents.verifier import VerificationAgent
 from engineering_guru.artifacts.store import FileSystemArtifactStore
 from engineering_guru.context.builder import ContextBudget, ContextItem, build_context
@@ -63,8 +64,9 @@ class CodeReviewReport(BaseModel):
     summary: str = Field(min_length=1, max_length=4000)
 
 
-def _required(name: str) -> str:
-    value = os.environ.get(name, "").strip()
+def _required(name: str, env: Any = None) -> str:
+    source = os.environ if env is None else env
+    value = source.get(name, "").strip()
     if not value:
         raise ValueError(f"Missing required default-runtime configuration: {name}.")
     if "\n" in value or "\r" in value or "\0" in value:
@@ -132,8 +134,8 @@ class DefaultRuntime:
         self.base_branch = self.env.get("EGA_GITHUB_BASE_BRANCH", "main").strip()
         if not self.actor:
             raise ValueError("EGA_POLICY_ACTOR must not be empty.")
-        self.execution_image = _required("EGA_EXECUTION_IMAGE")
-        self.verification_commands = self._commands()
+        self.execution_image = _required("EGA_EXECUTION_IMAGE", self.env)
+        self.verification_commands = self._commands(self.env)
         allowed_images = {self.execution_image}
         self.execution = DockerExecutionProvider(allowed_images=allowed_images)
         self.artifacts = FileSystemArtifactStore(
@@ -154,8 +156,8 @@ class DefaultRuntime:
         )
 
     @staticmethod
-    def _commands() -> tuple[tuple[str, ...], ...]:
-        raw = _required("EGA_VERIFICATION_COMMANDS")
+    def _commands(env: Any = None) -> tuple[tuple[str, ...], ...]:
+        raw = _required("EGA_VERIFICATION_COMMANDS", env)
         try:
             parsed = json.loads(raw)
         except json.JSONDecodeError as exc:
@@ -176,9 +178,7 @@ class DefaultRuntime:
         classification = DataClassification(
             self.env.get("EGA_REPOSITORY_DATA_CLASSIFICATION", "internal").lower()
         )
-        self.analyst = __import__(
-            "engineering_guru.agents.repository_analyst", fromlist=["RepositoryAnalystAgent"]
-        ).RepositoryAnalystAgent(self.gateway, data_classification=classification)
+        self.analyst = RepositoryAnalystAgent(self.gateway, data_classification=classification)
         self.requirements_agent = RequirementsAnalystAgent(
             self.gateway, data_classification=classification,
         )
@@ -195,7 +195,7 @@ class DefaultRuntime:
         destination = self.repository_cache / task.project_id
         if not destination.exists():
             _git([
-                "clone", "--no-checkout", "--depth", "1", "--single-branch",
+                "clone", "--depth", "1", "--single-branch",
                 "--no-tags", "--", project.repository_url, str(destination),
             ])
         if destination.is_symlink() or not destination.is_dir():
@@ -266,7 +266,9 @@ class DefaultRuntime:
                 )
             except Exception:
                 workspace = self.workspaces.create(checkout, task.id, base_ref=profile.commit_sha)
+                guard.assert_owned()
                 self.workspace_execution.apply_proposal(workspace, proposal)
+                guard.assert_owned()
                 self.workspaces.checkpoint(workspace)
             return {
                 "repository": repository, "profile_commit": profile.commit_sha,
