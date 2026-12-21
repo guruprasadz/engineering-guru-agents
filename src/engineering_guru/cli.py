@@ -104,8 +104,6 @@ def main() -> None:
         initialize_database(engine)
         factory = create_session_factory(engine)
         if args.command == "worker":
-            if not args.handler and not args.pipeline_services_factory:
-                raise ValueError("Worker requires --handler or --pipeline-services-factory.")
             config_values = {
                 "lease_ttl": timedelta(seconds=args.lease_ttl),
                 "heartbeat_interval": timedelta(seconds=args.heartbeat_interval),
@@ -127,9 +125,12 @@ def main() -> None:
                 )
                 services = load_pipeline_services(args.pipeline_services_factory)
                 runtime = build_pipeline_worker(factory, services, config)
-            else:
+            elif args.handler:
                 handler = _load_worker_handler(args.handler)
                 runtime = WorkerRuntime(factory, handler, config)
+            else:
+                from engineering_guru.workflow.default_runtime import build_default_worker
+                runtime = build_default_worker(factory, config)
             signal.signal(signal.SIGINT, lambda *_: runtime.stop())
             signal.signal(signal.SIGTERM, lambda *_: runtime.stop())
             if args.once:
