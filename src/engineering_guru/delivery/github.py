@@ -96,6 +96,39 @@ class GitHubApiClient:
             "head": head, "base": base, "title": title, "body": body,
         })
 
+    def find_open_pull_request(
+        self, repository: str, *, branch: str, base: str,
+    ) -> dict[str, Any] | None:
+        """Find the unique open PR for an exact task branch/base pair.
+
+        This is used to reconcile a timeout after GitHub may have accepted a
+        create request. It never treats a similarly named branch as equivalent.
+        """
+        from urllib.parse import urlencode
+
+        repo = self._repository(repository)
+        if not re.fullmatch(r"ega/task-[A-Za-z0-9._-]{1,128}", branch):
+            raise ValueError("Branch name is outside the task branch namespace")
+        if not base or any(character in base for character in "\\r\\n\\0"):
+            raise ValueError("Base branch must be a non-empty single-line value")
+        owner = repo.split("/", 1)[0]
+        query = urlencode({
+            "state": "open", "head": f"{owner}:{branch}", "base": base,
+            "per_page": "100",
+        })
+        result = self._request("GET", f"/repos/{repo}/pulls?{query}")
+        if not isinstance(result, list):
+            raise DeliveryError("GitHub returned an invalid pull-request listing.")
+        matches = [
+            item for item in result
+            if item.get("state") == "open"
+            and item.get("head", {}).get("ref") == branch
+            and item.get("base", {}).get("ref") == base
+        ]
+        if len(matches) > 1:
+            raise DeliveryError("Multiple open pull requests match the same task branch and base.")
+        return matches[0] if matches else None
+
     def get_pull_request(self, repository: str, number: int) -> dict[str, Any]:
         repo = self._repository(repository)
         if number <= 0:
