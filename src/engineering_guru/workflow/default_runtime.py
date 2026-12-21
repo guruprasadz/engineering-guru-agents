@@ -266,6 +266,17 @@ class DefaultRuntime:
                     workspace_path=Path(checkpoint.workspace_path), branch=checkpoint.branch,
                     base_commit=checkpoint.head_commit,
                 )
+                # A failed verification sends the task back to IMPLEMENTING.
+                # Reapply the new proposal in replay-safe mode so a worker retry
+                # cannot duplicate already-applied identical file contents.
+                prior_verification = context.previous_results.get("verification")
+                if prior_verification and prior_verification.get("passed") is not True:
+                    guard.assert_owned()
+                    self.workspace_execution.apply_proposal(
+                        workspace, proposal, idempotent=True,
+                    )
+                    guard.assert_owned()
+                    self.workspaces.checkpoint(workspace)
             except Exception:
                 workspace = self.workspaces.create(checkout, task.id, base_ref=profile.commit_sha)
                 guard.assert_owned()
