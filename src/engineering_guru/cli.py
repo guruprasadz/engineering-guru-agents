@@ -36,6 +36,18 @@ def _parser() -> argparse.ArgumentParser:
     project_inspect = project_commands.add_parser("inspect", help="Inspect a registered repository")
     project_inspect.add_argument("project_id")
 
+    policy = commands.add_parser("policy", help="Manage explicit policy approvals")
+    policy_commands = policy.add_subparsers(dest="policy_command", required=True)
+    approval_request = policy_commands.add_parser("approval-request", help="Request approval for PR delivery")
+    approval_request.add_argument("--task-id", required=True)
+    approval_request.add_argument("--requested-by", required=True)
+    approval_request.add_argument("--reason", required=True)
+    approval_decide = policy_commands.add_parser("approval-decide", help="Approve or reject a policy request")
+    approval_decide.add_argument("--approval-id", required=True)
+    approval_decide.add_argument("--decision", choices=["approve", "reject"], required=True)
+    approval_decide.add_argument("--decided-by", required=True)
+    approval_decide.add_argument("--reason", required=True)
+
     diagnostics = commands.add_parser("diagnostics", help="Check local runtime dependencies")
     diagnostics.add_argument("--require-docker", action="store_true")
 
@@ -137,6 +149,33 @@ def main() -> None:
                 print(json.dumps(runtime.run_once().__dict__, indent=2))
             else:
                 runtime.run_forever()
+            return
+        if args.command == "policy":
+            from urllib.parse import urlsplit
+            from engineering_guru.policy.engine import PolicyEngine
+            from engineering_guru.policy.models import Capability
+            with factory() as session:
+                policy_engine = PolicyEngine()
+                if args.policy_command == "approval-request":
+                    task = get_task(session, args.task_id)
+                    project = get_project(session, task.project_id)
+                    safe_url = GitRepositoryReader._validate_url(project.repository_url)
+                    parts = [part for part in urlsplit(safe_url).path.strip("/").split("/") if part]
+                    if len(parts) < 2:
+                        raise ValueError("Repository URL must identify owner and repository.")
+                    repository = parts[0] + "/" + parts[1].removesuffix(".git")
+                    result = policy_engine.request_approval(
+                        session, task.id, Capability.PULL_REQUEST_DELIVERY,
+                        f"{repository}:task/{task.id}:pull-request",
+                        requested_by=args.requested_by, reason=args.reason,
+                        idempotency_key=f"pull-request-delivery:{task.id}",
+                    )
+                else:
+                    result = policy_engine.decide_approval(
+                        session, args.approval_id, approved=args.decision == "approve",
+                        decided_by=args.decided_by, reason=args.reason,
+                    )
+            print(json.dumps(_serialize(result), indent=2))
             return
         if args.command == "diagnostics":
             artifact_root = Path(os.environ.get(
