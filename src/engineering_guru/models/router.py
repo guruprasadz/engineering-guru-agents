@@ -31,7 +31,11 @@ class ModelRouter:
         if req.maximum_latency_ms and model.typical_latency_ms > req.maximum_latency_ms:
             return False
         if req.maximum_cost_per_million_tokens is not None:
-            if estimated_max_cost(model, 1_000_000) > req.maximum_cost_per_million_tokens:
+            highest_rate = max(
+                model.input_cost_per_million_tokens,
+                model.output_cost_per_million_tokens,
+            )
+            if highest_rate > req.maximum_cost_per_million_tokens:
                 return False
         return True
 
