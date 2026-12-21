@@ -23,6 +23,7 @@ A model-agnostic, autonomous software engineering platform that understands repo
 - [Phase 5 model-provider abstraction](docs/implementation/phase-5-model-provider-abstraction.md)
 - [Phase 6 analysis agents](docs/implementation/phase-6-analysis-agents.md)
 - [Phase 7 isolated execution provider](docs/implementation/phase-7-execution-provider.md)
+- [Phase 8 durable artifacts and context assembly](docs/implementation/phase-8-artifacts-and-context.md)
 
 ### Architecture decision records
 - [ADR-001: Python modular monolith](docs/decisions/ADR-001-application-architecture.md)
@@ -65,4 +66,4 @@ Inspect task state:
 Development proceeds through small, independently reviewable phases. Each phase defines scope, decisions, acceptance criteria, and validation before implementation. Documentation describes proposed design; implementation status is stated separately.
 
 ## Status
-The executable foundation supports project registration, read-only repository inspection, task creation, task status retrieval, validated state transitions, provider-neutral model routing/invocation contracts, structured repository/requirements analysis agents, and a first Docker-backed execution provider. The execution provider is not yet wired into task orchestration, Git workspace creation, durable checkpoints, or artifact retention.
+The executable foundation supports project registration, read-only repository inspection, task creation, task status retrieval, validated state transitions, provider-neutral model routing/invocation contracts, structured repository/requirements analysis agents, and a first Docker-backed execution provider. The platform now includes a content-addressed local artifact store and deterministic bounded context assembly. Task-journal persistence, Git workspace creation, durable checkpoints, execution recovery, and end-to-end orchestration remain under development.
