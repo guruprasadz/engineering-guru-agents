@@ -1,0 +1,1 @@
+"""Read-only repository discovery and profiling."""

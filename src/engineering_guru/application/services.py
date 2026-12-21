@@ -36,6 +36,13 @@ def create_project(session: Session, name: str, repository_url: str) -> ProjectD
     return _project_data(record)
 
 
+def get_project(session: Session, project_id: str) -> ProjectData:
+    record = session.get(ProjectRecord, project_id)
+    if record is None:
+        raise NotFoundError(f"Project {project_id} was not found.")
+    return _project_data(record)
+
+
 def list_projects(session: Session) -> list[ProjectData]:
     records = session.scalars(select(ProjectRecord).order_by(ProjectRecord.created_at)).all()
     return [_project_data(record) for record in records]
