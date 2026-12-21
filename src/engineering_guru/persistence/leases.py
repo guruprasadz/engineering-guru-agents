@@ -204,6 +204,7 @@ def release_lease(
         session.rollback()
         raise LeaseLostError("Cannot release: task lease is expired or ownership token is stale.")
     session.commit()
+    session.expire_all()
 
 
 def get_lease(session: Session, task_id: str) -> TaskLease | None:
