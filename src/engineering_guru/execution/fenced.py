@@ -41,14 +41,14 @@ class LeaseAwareExecutionProvider:
                     self._assert_task(handle.task_id)
                     return result
                 except FutureTimeout:
-                    if self._lease_guard.lost:
+                    if getattr(self._lease_guard, "lost", False):
                         self._provider.cancel_environment(handle)
                         future.cancel()
                         raise LeaseLostError(
                             "Task lease was lost while a command was running; environment cancelled."
                         )
         finally:
-            executor.shutdown(wait=not self._lease_guard.lost, cancel_futures=True)
+            executor.shutdown(wait=not getattr(self._lease_guard, "lost", False), cancel_futures=True)
 
     def cancel_environment(self, handle: EnvironmentHandle) -> None:
         self._assert_task(handle.task_id)
