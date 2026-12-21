@@ -191,6 +191,7 @@ def test_default_runtime_processes_two_unrelated_repositories(tmp_path):
     profiles = {}
     proposals = {}
     tasks = []
+    task_urls = {}
     with sessions() as session:
         for name, url, source_path, original, changed in fixtures:
             task = _ready_task(session, name, url)
@@ -206,6 +207,7 @@ def test_default_runtime_processes_two_unrelated_repositories(tmp_path):
                 "risks": [],
             }
             tasks.append(task)
+            task_urls[task.id] = url
 
     github = FakeGitHub()
     pusher = FakePusher()
@@ -233,12 +235,8 @@ def test_default_runtime_processes_two_unrelated_repositories(tmp_path):
 
     policy = PolicyEngine()
     for task in tasks:
-        resource = f"{task.project_id}:task/{task.id}:pull-request"
         # The policy resource is repository-qualified, matching the runtime.
-        url = next(url for _name, url, *_rest in fixtures
-                   if profiles[url].repository_url == url and
-                   url.endswith(task.project_id) is False)
-        repository = url.removeprefix("https://github.com/")
+        repository = task_urls[task.id].removeprefix("https://github.com/")
         resource = f"{repository}:task/{task.id}:pull-request"
         with sessions() as session:
             request = policy.request_approval(
