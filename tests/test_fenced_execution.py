@@ -2,7 +2,6 @@ import pytest
 
 from engineering_guru.execution.contracts import (
     CommandRequest, CommandResult, EnvironmentHandle, EnvironmentInspection,
-    EnvironmentRequest,
 )
 from engineering_guru.execution.fenced import LeaseAwareExecutionProvider
 from engineering_guru.persistence.leases import LeaseLostError
@@ -64,7 +63,6 @@ def test_fenced_provider_rejects_cross_task_handle():
 
 def test_fenced_provider_cancels_command_when_lease_is_lost():
     import threading
-    import time
 
     class BlockingProvider(FakeProvider):
         def __init__(self):
