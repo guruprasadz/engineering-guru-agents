@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from engineering_guru.domain.errors import ConflictError, NotFoundError
 from engineering_guru.domain.models import ProjectData, StateTransition, TaskData, TaskState
+from engineering_guru.persistence.journal import append_event
 from engineering_guru.persistence.models import ProjectRecord, StateEventRecord, TaskRecord, utc_now
 from engineering_guru.workflow.transitions import validate_transition
 
@@ -62,6 +63,12 @@ def create_task(session: Session, project_id: str, objective: str) -> TaskData:
         task_id=record.id, from_state="NONE", to_state=TaskState.RECEIVED.value,
         from_version=-1, to_version=0, reason="Task created",
     ))
+    append_event(
+        session, record.id, "task_created",
+        {"objective": clean_objective, "project_id": project_id},
+        actor="system", from_state=None, to_state=TaskState.RECEIVED.value,
+        idempotency_key="task-created",
+    )
     session.commit()
     session.refresh(record)
     return _task_data(record)
@@ -74,7 +81,29 @@ def get_task(session: Session, task_id: str) -> TaskData:
     return _task_data(record)
 
 
-def transition_task(session: Session, transition: StateTransition) -> TaskData:
+def transition_task(
+    session: Session,
+    transition: StateTransition,
+    *,
+    actor: str = "user",
+    idempotency_key: str | None = None,
+    correlation_id: str | None = None,
+) -> TaskData:
+    from engineering_guru.persistence.models import WorkflowEventRecord
+
+    if idempotency_key:
+        existing = session.scalar(select(WorkflowEventRecord).where(
+            WorkflowEventRecord.task_id == transition.task_id,
+            WorkflowEventRecord.idempotency_key == idempotency_key,
+        ))
+        if existing is not None:
+            expected = (transition.from_state.value, transition.to_state.value, transition.reason)
+            payload = __import__("json").loads(existing.payload)
+            actual = (existing.from_state, existing.to_state, payload.get("reason"))
+            if existing.event_type != "state_transition" or actual != expected:
+                raise ConflictError("Idempotency key was already used for a different operation.")
+            return get_task(session, transition.task_id)
+
     record = session.get(TaskRecord, transition.task_id)
     if record is None:
         raise NotFoundError(f"Task {transition.task_id} was not found.")
@@ -116,6 +145,13 @@ def transition_task(session: Session, transition: StateTransition) -> TaskData:
         to_version=next_version,
         reason=transition.reason,
     ))
+    append_event(
+        session, transition.task_id, "state_transition",
+        {"reason": transition.reason, "from_version": transition.expected_version,
+         "to_version": next_version},
+        actor=actor, idempotency_key=idempotency_key, correlation_id=correlation_id,
+        from_state=current.value, to_state=transition.to_state.value,
+    )
     session.commit()
     session.expire(record)
     return get_task(session, transition.task_id)

@@ -77,6 +77,15 @@ def initialize_database(engine: Engine) -> None:
 
         config.attributes["connection"] = connection
         if application_tables == required_tables and "alembic_version" not in existing_tables:
-            command.stamp(config, "head")
+            task_columns = {column["name"] for column in inspect(connection).get_columns("tasks")}
+            has_journal = "workflow_events" in existing_tables and "event_sequence" in task_columns
+            if has_journal:
+                # A schema created from current ORM metadata already contains all current tables.
+                command.stamp(config, "head")
+            else:
+                # Adopt the original Phase 3 schema at its actual baseline, then apply every
+                # subsequent migration. Stamping directly to head would skip new tables.
+                command.stamp(config, "0001_initial_schema")
+                command.upgrade(config, "head")
         else:
             command.upgrade(config, "head")
