@@ -290,8 +290,12 @@ class DefaultRuntime:
                 if (self.workspaces.workspace_root / task.id).exists():
                     raise
                 workspace = self.workspaces.create(checkout, task.id, base_ref=profile.commit_sha)
+                # Persist the clean worktree identity before applying model output.
+                self.workspaces.checkpoint(workspace)
                 guard.assert_owned()
-                self.workspace_execution.apply_proposal(workspace, proposal)
+                self.workspace_execution.apply_proposal(
+                    workspace, proposal, idempotent=True,
+                )
                 guard.assert_owned()
                 self.workspaces.checkpoint(workspace)
             else:
@@ -304,7 +308,10 @@ class DefaultRuntime:
                 # Reapply the new proposal in replay-safe mode so a worker retry
                 # cannot duplicate already-applied identical file contents.
                 prior_verification = context.previous_results.get("verification")
-                if prior_verification and prior_verification.get("passed") is not True:
+                if (
+                    "implementation" not in context.previous_results
+                    or (prior_verification and prior_verification.get("passed") is not True)
+                ):
                     guard.assert_owned()
                     self.workspace_execution.apply_proposal(
                         workspace, proposal, idempotent=True,
