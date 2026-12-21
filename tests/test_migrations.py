@@ -12,12 +12,12 @@ def test_fresh_database_is_created_from_migrations():
     try:
         initialize_database(engine)
         inspector = inspect(engine)
-        assert {"projects", "tasks", "state_events", "workflow_events", "alembic_version"} <= set(
+        assert {"projects", "tasks", "state_events", "workflow_events", "policy_approvals", "policy_decisions", "alembic_version"} <= set(
             inspector.get_table_names()
         )
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert revision == "0002_workflow_journal"
+        assert revision == "0003_policy_approvals"
     finally:
         engine.dispose()
 
@@ -29,7 +29,7 @@ def test_current_metadata_schema_is_adopted_without_recreation():
         initialize_database(engine)
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert revision == "0002_workflow_journal"
+        assert revision == "0003_policy_approvals"
     finally:
         engine.dispose()
 
@@ -75,6 +75,6 @@ def test_legacy_phase_three_schema_is_upgraded_from_baseline():
         }
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert revision == "0002_workflow_journal"
+        assert revision == "0003_policy_approvals"
     finally:
         engine.dispose()
