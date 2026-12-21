@@ -164,6 +164,7 @@ class DefaultRuntime:
         )
         self.workspace_execution = WorkspaceExecutionAdapter(
             self.workspaces, self.execution, image=self.execution_image,
+            max_output_chars=1500,
         )
 
     @staticmethod
@@ -173,11 +174,11 @@ class DefaultRuntime:
             parsed = json.loads(raw)
         except json.JSONDecodeError as exc:
             raise ValueError("EGA_VERIFICATION_COMMANDS must be JSON: an array of argv arrays.") from exc
-        if not isinstance(parsed, list) or not parsed:
-            raise ValueError("At least one operator-approved verification command is required.")
+        if not isinstance(parsed, list) or not parsed or len(parsed) > 4:
+            raise ValueError("Configure between one and four operator-approved verification commands.")
         commands: list[tuple[str, ...]] = []
         for command in parsed:
-            if (not isinstance(command, list) or not command or
+            if (not isinstance(command, list) or not command or len(command) > 128 or
                     any(not isinstance(part, str) or not part.strip() for part in command)):
                 raise ValueError("Each verification command must be a non-empty argv array of strings.")
             commands.append(tuple(command))
@@ -222,8 +223,7 @@ class DefaultRuntime:
             raise RuntimeError("Repository checkout does not match the pinned inspection profile.")
         return repository, destination, profile
 
-    @staticmethod
-    def _source_context(root: Path, profile: RepositoryProfile) -> str:
+    def _source_context(self, root: Path, profile: RepositoryProfile) -> str:
         items: list[ContextItem] = []
         total_bytes = 0
         for relative in profile.file_paths:
@@ -245,9 +245,17 @@ class DefaultRuntime:
             items.append(ContextItem(
                 key=f"source:{relative}", content=f"FILE: {relative}\n{content}",
             ))
+        model_window = int(self.env.get("EGA_MODEL_CONTEXT_WINDOW", "16384"))
+        total_tokens = min(16_384, model_window)
+        if total_tokens < 8192:
+            raise ValueError("The configured model context window must be at least 8192 tokens.")
         bundle = build_context(
             items,
-            ContextBudget(total_tokens=16_384, output_reserve_tokens=4096, safety_margin_tokens=1024),
+            ContextBudget(
+                total_tokens=total_tokens,
+                output_reserve_tokens=min(2048, total_tokens // 4),
+                safety_margin_tokens=min(512, total_tokens // 16),
+            ),
         )
         return "\n\n".join(item.content for item in bundle.items)
 
@@ -264,6 +272,8 @@ class DefaultRuntime:
             source_context = self._source_context(checkout, profile)
             if not source_context:
                 raise RuntimeError("No safe, bounded source files were available for implementation.")
+            if len(requirements.acceptance_criteria) > 8:
+                raise ValueError("The default runtime supports at most eight acceptance criteria per task.")
             proposal = self.implementation_agent.run(
                 task.objective, requirements, analysis, source_context, task_id=task.id,
             )
@@ -295,13 +305,16 @@ class DefaultRuntime:
                     )
                     guard.assert_owned()
                     self.workspaces.checkpoint(workspace)
-            return {
+            result = {
                 "repository": repository, "profile_commit": profile.commit_sha,
                 "analysis": analysis.model_dump(mode="json"),
                 "requirements": requirements.model_dump(mode="json"),
                 "proposal": proposal.model_dump(mode="json"),
                 "workspace": workspace.model_dump(mode="json"),
             }
+            if len(json.dumps(result, separators=(",", ":")).encode("utf-8")) > 20_000:
+                raise ValueError("Implementation evidence exceeds the durable stage journal limit.")
+            return result
 
         def verify(task: TaskData, guard: object, context: object) -> dict[str, Any]:
             implementation = context.previous_results.get("implementation")
@@ -315,11 +328,14 @@ class DefaultRuntime:
             )
             report = self.verifier.run(requirements, proposal, commands, task_id=task.id)
             passed = report.passed and all(item.exit_code == 0 for item in commands)
-            return {
+            result = {
                 "passed": passed,
                 "report": report.model_dump(mode="json"),
                 "commands": [item.model_dump(mode="json") for item in commands],
             }
+            if len(json.dumps(result, separators=(",", ":")).encode("utf-8")) > 20_000:
+                raise ValueError("Verification evidence exceeds the durable stage journal limit.")
+            return result
 
         def review(task: TaskData, guard: object, context: object) -> dict[str, Any]:
             implementation = context.previous_results.get("implementation")
