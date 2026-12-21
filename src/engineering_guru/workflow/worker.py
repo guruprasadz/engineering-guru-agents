@@ -61,7 +61,7 @@ class WorkerConfig:
 
     def __post_init__(self) -> None:
         if not self.worker_id.strip() or len(self.worker_id) > 80:
-            raise ValueError("worker_id must contain 1 to 120 characters")
+            raise ValueError("worker_id must contain 1 to 80 characters")
         if self.lease_ttl.total_seconds() <= 0:
             raise ValueError("lease_ttl must be positive")
         if self.heartbeat_interval.total_seconds() <= 0:
@@ -289,6 +289,12 @@ class WorkerRuntime:
                             )
                 except LeaseLostError:
                     outcome = "lease_lost"
+                except Exception as exc:
+                    outcome = "failed"
+                    LOGGER.error(
+                        "worker_lease_release_failed",
+                        extra={"task_id": task.id, "error_type": type(exc).__name__},
+                    )
         return outcome
 
     def run_once(self) -> WorkerRun:
