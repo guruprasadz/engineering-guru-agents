@@ -149,7 +149,7 @@ def test_pull_request_delivery_requires_durable_human_approval(session):
     resource = f"example/repo:task/{task.id}:pull-request"
     request = engine.request_approval(
         session, task.id, Capability.PULL_REQUEST_DELIVERY, resource,
-        requested_by="engineering-guru-worker", reason="Deliver independently reviewed changes",
+        requested_by="engineering-operator", reason="Deliver independently reviewed changes",
         idempotency_key=f"delivery:{task.id}",
     )
     assert not engine.authorize(
