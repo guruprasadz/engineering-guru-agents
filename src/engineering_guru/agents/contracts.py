@@ -108,7 +108,7 @@ class ImplementationProposal(BaseModel):
         if len(paths) != len(set(paths)):
             raise ValueError("A proposal may change each path only once.")
         for path in paths:
-            normalized = path.replace("\\\\", "/")
+            normalized = path.replace(chr(92), "/")
             parts = normalized.split("/")
             if normalized.startswith("/") or any(part in {"", ".", ".."} for part in parts):
                 raise ValueError(f"Unsafe repository-relative path: {path!r}")
