@@ -47,16 +47,20 @@ def make_services(calls, *, verification=None, review=None, authorized=False):
         verify=stage("verify", verification or {"passed": True}),
         review=stage("review", review or {"approved": True}),
         deliver=stage("deliver", {"pull_request": 123}),
-        delivery_authorized=lambda task, guard: authorized,
+        delivery_authorized=lambda task, guard: authorized['allowed'] if isinstance(authorized, dict) else authorized,
     )
 
 
 def test_pipeline_requires_separate_delivery_approval(database):
     task, calls = ready_task(database), []
-    pipeline = AutonomousEngineeringPipeline(database, make_services(calls, authorized=True))
+    authorization = {"allowed": False}
+    pipeline = AutonomousEngineeringPipeline(
+        database, make_services(calls, authorized=authorization),
+    )
     first = pipeline.run(task, Guard())
     assert first.state == TaskState.REVIEWING
     assert first.blocked_reason == "awaiting_delivery_approval"
+    authorization["allowed"] = True
     with database() as session:
         persisted = get_task(session, task.id)
     completed = pipeline.run(persisted, Guard())
