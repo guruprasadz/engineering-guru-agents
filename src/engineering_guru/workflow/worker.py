@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Protocol
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from engineering_guru.domain.models import TaskData, TaskState
@@ -31,7 +31,7 @@ from engineering_guru.persistence.leases import (
     heartbeat_lease,
     release_lease,
 )
-from engineering_guru.persistence.models import TaskRecord, TaskLeaseRecord
+from engineering_guru.persistence.models import TaskRecord, TaskLeaseRecord, WorkflowEventRecord
 from engineering_guru.application.services import _task_data
 
 LOGGER = logging.getLogger(__name__)
@@ -57,6 +57,8 @@ class WorkerConfig:
     poll_interval_seconds: float = 2.0
     max_concurrency: int = 2
     batch_size: int = 8
+    max_attempts: int = 3
+    retry_backoff_seconds: float = 30.0
 
     def __post_init__(self) -> None:
         if not self.worker_id.strip() or len(self.worker_id) > 80:
@@ -67,8 +69,12 @@ class WorkerConfig:
             raise ValueError("heartbeat_interval must be positive")
         if self.heartbeat_interval >= self.lease_ttl:
             raise ValueError("heartbeat_interval must be shorter than lease_ttl")
-        if self.poll_interval_seconds <= 0 or self.max_concurrency < 1 or self.batch_size < 1:
-            raise ValueError("poll interval, concurrency, and batch size must be positive")
+        if (
+            self.poll_interval_seconds <= 0 or self.max_concurrency < 1
+            or self.batch_size < 1 or self.max_attempts < 1
+            or self.retry_backoff_seconds <= 0
+        ):
+            raise ValueError("poll, concurrency, batch, retry, and attempt limits must be positive")
 
 
 @dataclass(frozen=True)
@@ -167,6 +173,30 @@ class WorkerRuntime:
         """Request graceful shutdown; in-flight handlers finish or observe lease loss."""
         self._stop.set()
 
+    def _retry_eligible(self, task_id: str) -> bool:
+        with self.session_factory() as session:
+            recent = session.scalars(
+                select(WorkflowEventRecord)
+                .where(
+                    WorkflowEventRecord.task_id == task_id,
+                    WorkflowEventRecord.event_type.in_(("worker_failed", "worker_succeeded")),
+                )
+                .order_by(desc(WorkflowEventRecord.sequence))
+                .limit(self.config.max_attempts + 1)
+            ).all()
+        if not recent or recent[0].event_type == "worker_succeeded":
+            return True
+        failures = 0
+        for event in recent:
+            if event.event_type == "worker_succeeded":
+                break
+            failures += 1
+        if failures >= self.config.max_attempts:
+            return False
+        latest_failure = _utc(recent[0].created_at)
+        retry_at = latest_failure + timedelta(seconds=self.config.retry_backoff_seconds)
+        return datetime.now(timezone.utc) >= retry_at
+
     def _claim_candidates(self) -> list[tuple[TaskData, TaskLease]]:
         eligible = _CLAIMABLE_STATES
         with self.session_factory() as session:
@@ -182,6 +212,8 @@ class WorkerRuntime:
         for task in snapshots:
             if self._stop.is_set() or len(claimed) >= self.config.max_concurrency:
                 break
+            if not self._retry_eligible(task.id):
+                continue
             try:
                 with self.session_factory() as session:
                     lease = acquire_lease(
