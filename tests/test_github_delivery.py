@@ -7,7 +7,7 @@ import pytest
 from engineering_guru.application.services import create_project, create_task
 from engineering_guru.domain.errors import ConflictError
 from engineering_guru.delivery.github import (
-    DeliveryError, GitBranchPusher, GitHubDeliveryService, MergeEvidence,
+    GitBranchPusher, GitHubDeliveryService, MergeEvidence,
 )
 from engineering_guru.persistence.database import Base, create_database_engine, create_session_factory
 from engineering_guru.policy.engine import PolicyEngine
