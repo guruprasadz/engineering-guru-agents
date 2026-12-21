@@ -60,8 +60,11 @@ class ModelRouter:
         def score(model: ModelDescriptor) -> float:
             quality = model.quality_score
             latency = best_latency / model.typical_latency_ms
-            cost = 1.0 if best_cost == 0 and estimated_max_cost(model, 1_000_000) == 0 else (
-                best_cost / max(estimated_max_cost(model, 1_000_000), 1e-12)
+            average_cost = (
+                model.input_cost_per_million_tokens + model.output_cost_per_million_tokens
+            ) / 2
+            cost = 1.0 if best_cost == 0 and average_cost == 0 else (
+                best_cost / max(average_cost, 1e-12)
             )
             return 0.60 * quality + 0.20 * latency + 0.20 * cost
 
