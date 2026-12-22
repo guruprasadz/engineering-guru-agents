@@ -17,7 +17,7 @@ def test_fresh_database_is_created_from_migrations():
         )
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert revision == "0004_task_leases"
+        assert revision == "0005_repository_profiles"
     finally:
         engine.dispose()
 
@@ -29,7 +29,7 @@ def test_current_metadata_schema_is_adopted_without_recreation():
         initialize_database(engine)
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert revision == "0004_task_leases"
+        assert revision == "0005_repository_profiles"
     finally:
         engine.dispose()
 
@@ -75,7 +75,7 @@ def test_legacy_phase_three_schema_is_upgraded_from_baseline():
         }
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert revision == "0004_task_leases"
+        assert revision == "0005_repository_profiles"
     finally:
         engine.dispose()
 
@@ -93,7 +93,7 @@ def test_unversioned_phase_fifteen_schema_applies_new_lease_migration():
         assert "task_leases" in inspector.get_table_names()
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert revision == "0004_task_leases"
+        assert revision == "0005_repository_profiles"
     finally:
         engine.dispose()
 
@@ -114,6 +114,6 @@ def test_unversioned_phase_eleven_schema_applies_later_migrations():
         )
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert revision == "0004_task_leases"
+        assert revision == "0005_repository_profiles"
     finally:
         engine.dispose()
