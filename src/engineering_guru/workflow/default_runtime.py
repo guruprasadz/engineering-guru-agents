@@ -37,6 +37,7 @@ from engineering_guru.delivery.github import (
 from engineering_guru.domain.models import TaskData
 from engineering_guru.execution.contracts import EnvironmentRequest
 from engineering_guru.execution.docker import DockerExecutionProvider
+from engineering_guru.execution.profiles import ProjectExecutionProfile, load_project_execution_profiles
 from engineering_guru.execution.workspace_runner import WorkspaceExecutionAdapter
 from engineering_guru.models.bootstrap import build_model_gateway
 from engineering_guru.models.contracts import (
@@ -171,13 +172,20 @@ class DefaultRuntime:
             image=self.execution_image,
         )
         self.verification_commands = self._commands(self.env)
+        self.project_execution_profiles = load_project_execution_profiles(
+            self.env.get("EGA_PROJECT_EXECUTION_PROFILES")
+        )
+        self.default_execution_profile = ProjectExecutionProfile(
+            image=self.execution_image,
+            verification_commands=self.verification_commands,
+        )
         try:
             model_context_window = int(self.env.get("EGA_MODEL_CONTEXT_WINDOW", "16384"))
         except ValueError as exc:
             raise ValueError("EGA_MODEL_CONTEXT_WINDOW must be a positive integer.") from exc
         if model_context_window < 8192:
             raise ValueError("The default agents require EGA_MODEL_CONTEXT_WINDOW of at least 8192.")
-        allowed_images = {self.execution_image}
+        allowed_images = {self.execution_image, *(profile.image for profile in self.project_execution_profiles.values())}
         self.execution = execution_provider or DockerExecutionProvider(allowed_images=allowed_images)
         self.artifacts = FileSystemArtifactStore(
             self.env.get("EGA_ARTIFACT_DIR", str(Path.home() / ".engineering-guru" / "artifacts"))
@@ -196,6 +204,10 @@ class DefaultRuntime:
             self.workspaces, self.execution, image=self.execution_image,
             max_output_chars=1500,
         )
+
+    def _execution_profile(self, project_id: str) -> ProjectExecutionProfile:
+        """Resolve only centrally configured project profiles; unknown IDs use safe defaults."""
+        return self.project_execution_profiles.get(project_id, self.default_execution_profile)
 
     @staticmethod
     def _commands(env: Any = None) -> tuple[tuple[str, ...], ...]:
@@ -369,8 +381,11 @@ class DefaultRuntime:
             proposal = ImplementationProposal.model_validate(implementation["proposal"])
             requirements = RequirementsSpecification.model_validate(implementation["requirements"])
             workspace = WorkspaceHandle.model_validate(implementation["workspace"])
+            profile = self._execution_profile(task.project_id)
             commands = self.workspace_execution.verify(
-                workspace, task.id, self.verification_commands, lease_guard=guard,
+                workspace, task.id, profile.verification_commands, lease_guard=guard,
+                image=profile.image, resources=profile.resources,
+                command_timeout_seconds=profile.command_timeout_seconds,
             )
             report = self.verifier.run(requirements, proposal, commands, task_id=task.id)
             passed = report.passed and all(item.exit_code == 0 for item in commands)
