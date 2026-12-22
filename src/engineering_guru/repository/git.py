@@ -1,5 +1,6 @@
 """Read-only Git snapshot acquisition without checking out repository files."""
 
+import base64
 import os
 import re
 import subprocess
@@ -75,24 +76,47 @@ class GitRepositoryReader:
             raise RepositoryInspectionError(f"Git operation failed: {detail.strip()}")
         return result.stdout
 
-    def inspect(self, repository_url: str) -> RepositoryProfile:
+    @staticmethod
+    def _authenticated_environment(root: Path, repository_url: str, access_token: str | None) -> dict[str, str]:
+        env = {
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "HOME": str(root),
+            "XDG_CONFIG_HOME": str(root / "config"),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_ALLOW_PROTOCOL": "https",
+            "GIT_LFS_SKIP_SMUDGE": "1",
+            "GIT_OPTIONAL_LOCKS": "0",
+            "LANG": "C.UTF-8",
+        }
+        host = urlsplit(repository_url).hostname
+        if access_token:
+            if host != "github.com":
+                raise RepositoryInspectionError(
+                    "A GitHub read token can only be used with github.com repositories."
+                )
+            if any(ord(character) < 32 or ord(character) == 127 for character in access_token):
+                raise RepositoryInspectionError("Repository access token contains invalid characters.")
+            credentials = base64.b64encode(
+                f"x-access-token:{access_token}".encode("utf-8")
+            ).decode("ascii")
+            env.update({
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+                "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {credentials}",
+            })
+        return env
+
+    def inspect(
+        self, repository_url: str, *, access_token: str | None = None
+    ) -> RepositoryProfile:
         safe_url = self._validate_url(repository_url)
         warnings: list[str] = []
         with tempfile.TemporaryDirectory(prefix="ega-repository-") as temporary:
             root = Path(temporary)
             checkout = root / "repository"
-            env = {
-                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-                "HOME": str(root),
-                "XDG_CONFIG_HOME": str(root / "config"),
-                "GIT_CONFIG_NOSYSTEM": "1",
-                "GIT_CONFIG_GLOBAL": os.devnull,
-                "GIT_TERMINAL_PROMPT": "0",
-                "GIT_ALLOW_PROTOCOL": "https",
-                "GIT_LFS_SKIP_SMUDGE": "1",
-                "GIT_OPTIONAL_LOCKS": "0",
-                "LANG": "C.UTF-8",
-            }
+            env = self._authenticated_environment(root, safe_url, access_token)
             self._run_git([
                 "-c", "credential.helper=", "-c", "core.hooksPath=/dev/null",
                 "-c", "protocol.file.allow=never", "clone", "--no-checkout",
