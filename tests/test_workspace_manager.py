@@ -91,7 +91,7 @@ def test_workspace_creation_requires_current_lease(tmp_path, repository):
 def test_recovery_restores_missing_untracked_files_from_checkpoint(repository, manager):
     handle = manager.create(repository, "task-untracked")
     (handle.workspace_path / "generated.txt").write_text("important generated data\n", encoding="utf-8")
-    checkpoint = manager.checkpoint(handle)
+    manager.checkpoint(handle)
     (handle.workspace_path / "generated.txt").unlink()
 
     recovered = manager.recover("task-untracked")
