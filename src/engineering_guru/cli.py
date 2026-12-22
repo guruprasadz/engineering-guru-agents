@@ -209,6 +209,7 @@ def main() -> None:
             ))
             result = run_diagnostics(
                 engine, artifact_root=artifact_root, require_docker=args.require_docker,
+                execution_image=os.environ.get("EGA_EXECUTION_IMAGE") or None,
             )
             print(json.dumps(_serialize(result), indent=2))
             if result.status != "healthy":
