@@ -132,6 +132,9 @@ class WorkspaceExecutionAdapter:
         commands: Iterable[tuple[str, ...]],
         *,
         lease_guard=None,
+        image: str | None = None,
+        resources: ResourceLimits | None = None,
+        command_timeout_seconds: int | None = None,
     ) -> tuple[VerificationCommandResult, ...]:
         """Run argv-only commands; a non-zero exit remains explicit evidence."""
         if lease_guard is not None:
@@ -139,8 +142,8 @@ class WorkspaceExecutionAdapter:
         environment = self.execution.create_environment(EnvironmentRequest(
             task_id=task_id,
             workspace_path=workspace.workspace_path,
-            image=self.image,
-            resources=self.resources,
+            image=image or self.image,
+            resources=resources or self.resources,
         ))
         results: list[VerificationCommandResult] = []
         try:
@@ -151,7 +154,7 @@ class WorkspaceExecutionAdapter:
                     environment,
                     CommandRequest(
                         argv=tuple(argv),
-                        timeout_seconds=self.command_timeout_seconds,
+                        timeout_seconds=command_timeout_seconds or self.command_timeout_seconds,
                         environment={"CI": "1", "PYTHONUNBUFFERED": "1"},
                     ),
                 )
