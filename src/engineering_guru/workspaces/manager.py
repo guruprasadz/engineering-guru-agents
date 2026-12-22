@@ -235,9 +235,38 @@ class WorkspaceManager:
         if len(diff) > self.max_diff_bytes:
             raise WorkspaceError("Workspace diff exceeds the configured checkpoint limit.")
         untracked_raw = self._run_git(workspace, ["ls-files", "--others", "--exclude-standard", "-z"])
-        untracked = tuple(sorted(path.decode("utf-8", errors="replace") for path in untracked_raw.split(b"\0") if path))
+        untracked = tuple(sorted(path.decode("utf-8", errors="strict") for path in untracked_raw.split(b"\\0") if path))
+        archive_buffer = io.BytesIO()
+        archive_size = 0
+        with tarfile.open(fileobj=archive_buffer, mode="w:gz") as archive:
+            for name in untracked:
+                relative = Path(name)
+                if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+                    raise WorkspaceError("Git reported an unsafe untracked path.")
+                source = workspace / relative
+                resolved_parent = source.parent.resolve()
+                if resolved_parent != workspace and workspace not in resolved_parent.parents:
+                    raise WorkspaceError("Untracked file path escapes the worktree.")
+                current = workspace
+                for part in relative.parts[:-1]:
+                    current = current / part
+                    if current.is_symlink():
+                        raise WorkspaceError("Untracked file path traverses a symbolic link.")
+                if source.is_symlink() or not source.is_file():
+                    raise WorkspaceError("Untracked checkpoint supports regular files only.")
+                data = source.read_bytes()
+                archive_size += len(data)
+                if archive_size > self.max_diff_bytes:
+                    raise WorkspaceError("Untracked files exceed the configured checkpoint limit.")
+                info = tarfile.TarInfo(name=relative.as_posix())
+                info.size = len(data)
+                info.mode = 0o600
+                archive.addfile(info, io.BytesIO(data))
         self._assert_lease(task_id)
         diff_ref = self.artifact_store.put(diff, media_type="application/vnd.git.diff")
+        archive_ref = self.artifact_store.put(
+            archive_buffer.getvalue(), media_type="application/vnd.ega.untracked-files+tar+gzip"
+        )
         checkpoint = WorkspaceCheckpoint(
             task_id=task_id, repository_path=str(repository), workspace_path=str(workspace),
             branch=branch, head_commit=head, dirty_diff=diff_ref,
