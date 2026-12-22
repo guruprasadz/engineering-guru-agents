@@ -155,3 +155,56 @@ def transition_task(
     session.commit()
     session.expire(record)
     return get_task(session, transition.task_id)
+
+
+
+def save_repository_profile(session: Session, project_id: str, profile):
+    """Persist one immutable profile snapshot per project and inspected commit."""
+    import json
+    from engineering_guru.persistence.models import RepositoryProfileRecord
+
+    if session.get(ProjectRecord, project_id) is None:
+        raise NotFoundError(f"Project {project_id} was not found.")
+    existing = session.scalar(select(RepositoryProfileRecord).where(
+        RepositoryProfileRecord.project_id == project_id,
+        RepositoryProfileRecord.commit_sha == profile.commit_sha,
+    ))
+    if existing is not None:
+        if json.loads(existing.profile_json) != profile.model_dump(mode="json"):
+            raise ConflictError("A different profile already exists for this repository commit.")
+        return existing
+    record = RepositoryProfileRecord(
+        project_id=project_id, commit_sha=profile.commit_sha,
+        profile_json=json.dumps(profile.model_dump(mode="json"), sort_keys=True),
+    )
+    session.add(record)
+    session.commit()
+    session.refresh(record)
+    return record
+
+
+def get_repository_profile(session: Session, project_id: str, commit_sha: str | None = None):
+    """Return the latest profile, or the snapshot for an exact commit."""
+    from engineering_guru.persistence.models import RepositoryProfileRecord
+
+    query = select(RepositoryProfileRecord).where(
+        RepositoryProfileRecord.project_id == project_id
+    )
+    if commit_sha:
+        query = query.where(RepositoryProfileRecord.commit_sha == commit_sha)
+    else:
+        query = query.order_by(RepositoryProfileRecord.created_at.desc())
+    record = session.scalar(query.limit(1))
+    if record is None:
+        raise NotFoundError(f"No repository profile was found for project {project_id}.")
+    return record
+
+
+def list_repository_profiles(session: Session, project_id: str):
+    from engineering_guru.persistence.models import RepositoryProfileRecord
+
+    if session.get(ProjectRecord, project_id) is None:
+        raise NotFoundError(f"Project {project_id} was not found.")
+    return session.scalars(select(RepositoryProfileRecord).where(
+        RepositoryProfileRecord.project_id == project_id
+    ).order_by(RepositoryProfileRecord.created_at.desc())).all()
