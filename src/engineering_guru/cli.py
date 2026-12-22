@@ -19,7 +19,7 @@ from engineering_guru.observability.telemetry import configure_logging
 from engineering_guru.persistence.database import (
     create_database_engine, create_session_factory, initialize_database,
 )
-from engineering_guru.repository.git import GitRepositoryReader, RepositoryInspectionError
+from engineering_guru.repository.git import GitRepositoryReader, RepositoryInspectionError\nfrom engineering_guru.security.github_oauth import GitHubOAuthError
 from engineering_guru.workflow.worker import WorkerConfig, WorkerRuntime
 
 
@@ -221,7 +221,7 @@ def main() -> None:
             else:
                 raise RuntimeError("Unsupported command.")
         print(json.dumps(_serialize(result), indent=2))
-    except (EngineeringGuruError, RepositoryInspectionError, ValueError) as exc:
+    except (EngineeringGuruError, RepositoryInspectionError, GitHubOAuthError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     finally:
