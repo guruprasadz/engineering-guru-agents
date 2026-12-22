@@ -86,3 +86,15 @@ def test_workspace_creation_requires_current_lease(tmp_path, repository):
     with pytest.raises(RuntimeError, match="lease expired"):
         manager.create(repository, "task-fenced")
     assert not (tmp_path / "guarded-workspaces" / "task-fenced").exists()
+
+
+def test_recovery_restores_missing_untracked_files_from_checkpoint(repository, manager):
+    handle = manager.create(repository, "task-untracked")
+    (handle.workspace_path / "generated.txt").write_text("important generated data\n", encoding="utf-8")
+    manager.checkpoint(handle)
+    (handle.workspace_path / "generated.txt").unlink()
+
+    recovered = manager.recover("task-untracked")
+
+    assert recovered.untracked_paths == ("generated.txt",)
+    assert (handle.workspace_path / "generated.txt").read_text(encoding="utf-8") == "important generated data\n"
