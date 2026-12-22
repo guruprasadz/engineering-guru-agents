@@ -141,3 +141,26 @@ def test_approval_decision_is_immutable(session):
             session, request.approval_id, approved=True,
             decided_by="reviewer", reason="Changed mind",
         )
+
+
+def test_pull_request_delivery_requires_durable_human_approval(session):
+    task = make_task(session)
+    engine = PolicyEngine()
+    resource = f"example/repo:task/{task.id}:pull-request"
+    request = engine.request_approval(
+        session, task.id, Capability.PULL_REQUEST_DELIVERY, resource,
+        requested_by="engineering-operator", reason="Deliver independently reviewed changes",
+        idempotency_key=f"delivery:{task.id}",
+    )
+    assert not engine.authorize(
+        session, task.id, Capability.PULL_REQUEST_DELIVERY, resource,
+        actor="engineering-guru-worker", approval_id=request.approval_id,
+    ).allowed
+    engine.decide_approval(
+        session, request.approval_id, approved=True,
+        decided_by="human-reviewer", reason="Reviewed the delivery request",
+    )
+    assert engine.authorize(
+        session, task.id, Capability.PULL_REQUEST_DELIVERY, resource,
+        actor="engineering-guru-worker", approval_id=request.approval_id,
+    ).allowed

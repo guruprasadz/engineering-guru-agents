@@ -36,6 +36,18 @@ def _parser() -> argparse.ArgumentParser:
     project_inspect = project_commands.add_parser("inspect", help="Inspect a registered repository")
     project_inspect.add_argument("project_id")
 
+    policy = commands.add_parser("policy", help="Manage explicit policy approvals")
+    policy_commands = policy.add_subparsers(dest="policy_command", required=True)
+    approval_request = policy_commands.add_parser("approval-request", help="Request approval for PR delivery")
+    approval_request.add_argument("--task-id", required=True)
+    approval_request.add_argument("--requested-by", required=True)
+    approval_request.add_argument("--reason", required=True)
+    approval_decide = policy_commands.add_parser("approval-decide", help="Approve or reject a policy request")
+    approval_decide.add_argument("--approval-id", required=True)
+    approval_decide.add_argument("--decision", choices=["approve", "reject"], required=True)
+    approval_decide.add_argument("--decided-by", required=True)
+    approval_decide.add_argument("--reason", required=True)
+
     diagnostics = commands.add_parser("diagnostics", help="Check local runtime dependencies")
     diagnostics.add_argument("--require-docker", action="store_true")
 
@@ -78,6 +90,8 @@ def _parser() -> argparse.ArgumentParser:
 def _serialize(value):
     if isinstance(value, list):
         return [_serialize(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _serialize(item) for key, item in value.items()}
     if hasattr(value, "model_dump"):
         return value.model_dump(mode="json")
     return value
@@ -104,8 +118,6 @@ def main() -> None:
         initialize_database(engine)
         factory = create_session_factory(engine)
         if args.command == "worker":
-            if not args.handler and not args.pipeline_services_factory:
-                raise ValueError("Worker requires --handler or --pipeline-services-factory.")
             config_values = {
                 "lease_ttl": timedelta(seconds=args.lease_ttl),
                 "heartbeat_interval": timedelta(seconds=args.heartbeat_interval),
@@ -127,15 +139,45 @@ def main() -> None:
                 )
                 services = load_pipeline_services(args.pipeline_services_factory)
                 runtime = build_pipeline_worker(factory, services, config)
-            else:
+            elif args.handler:
                 handler = _load_worker_handler(args.handler)
                 runtime = WorkerRuntime(factory, handler, config)
+            else:
+                from engineering_guru.workflow.default_runtime import build_default_worker
+                runtime = build_default_worker(factory, config)
             signal.signal(signal.SIGINT, lambda *_: runtime.stop())
             signal.signal(signal.SIGTERM, lambda *_: runtime.stop())
             if args.once:
                 print(json.dumps(runtime.run_once().__dict__, indent=2))
             else:
                 runtime.run_forever()
+            return
+        if args.command == "policy":
+            from urllib.parse import urlsplit
+            from engineering_guru.policy.engine import PolicyEngine
+            from engineering_guru.policy.models import Capability
+            with factory() as session:
+                policy_engine = PolicyEngine()
+                if args.policy_command == "approval-request":
+                    task = get_task(session, args.task_id)
+                    project = get_project(session, task.project_id)
+                    safe_url = GitRepositoryReader._validate_url(project.repository_url)
+                    parts = [part for part in urlsplit(safe_url).path.strip("/").split("/") if part]
+                    if len(parts) < 2:
+                        raise ValueError("Repository URL must identify owner and repository.")
+                    repository = parts[0] + "/" + parts[1].removesuffix(".git")
+                    result = policy_engine.request_approval(
+                        session, task.id, Capability.PULL_REQUEST_DELIVERY,
+                        f"{repository}:task/{task.id}:pull-request",
+                        requested_by=args.requested_by, reason=args.reason,
+                        idempotency_key=f"pull-request-delivery:{task.id}",
+                    )
+                else:
+                    result = policy_engine.decide_approval(
+                        session, args.approval_id, approved=args.decision == "approve",
+                        decided_by=args.decided_by, reason=args.reason,
+                    )
+            print(json.dumps(_serialize(result), indent=2))
             return
         if args.command == "diagnostics":
             artifact_root = Path(os.environ.get(
@@ -150,7 +192,9 @@ def main() -> None:
             return
         with factory() as session:
             if args.command == "project" and args.project_command == "create":
-                result = create_project(session, args.name, args.repository)
+                profile = GitRepositoryReader().inspect(args.repository)
+                project = create_project(session, args.name, args.repository)
+                result = {"project": project, "profile": profile}
             elif args.command == "project" and args.project_command == "list":
                 result = list_projects(session)
             elif args.command == "project" and args.project_command == "inspect":

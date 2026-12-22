@@ -13,6 +13,7 @@ class Capability(StrEnum):
     DEPENDENCY_INSTALL = "dependency.install"
     BRANCH_CREATE = "github.branch.create"
     PULL_REQUEST_CREATE = "github.pull_request.create"
+    PULL_REQUEST_DELIVERY = "github.pull_request.deliver"
     MERGE = "github.merge"
     CI_MODIFY = "ci.modify"
     REPOSITORY_SETTINGS_MODIFY = "repository.settings.modify"

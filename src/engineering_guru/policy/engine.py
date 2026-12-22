@@ -21,7 +21,7 @@ from engineering_guru.policy.models import (
 )
 
 
-_POLICY_VERSION = "2026-12-21.1"
+_POLICY_VERSION = "2026-12-21.2"
 _DEFAULT_EFFECTS = {
     Capability.REPOSITORY_READ: PolicyEffect.ALLOW,
     Capability.WORKSPACE_WRITE: PolicyEffect.ALLOW,
@@ -29,6 +29,7 @@ _DEFAULT_EFFECTS = {
     Capability.DEPENDENCY_INSTALL: PolicyEffect.ALLOW,
     Capability.BRANCH_CREATE: PolicyEffect.ALLOW,
     Capability.PULL_REQUEST_CREATE: PolicyEffect.ALLOW,
+    Capability.PULL_REQUEST_DELIVERY: PolicyEffect.REQUIRE_APPROVAL,
     Capability.MERGE: PolicyEffect.REQUIRE_APPROVAL,
     Capability.CI_MODIFY: PolicyEffect.REQUIRE_APPROVAL,
     Capability.REPOSITORY_SETTINGS_MODIFY: PolicyEffect.DENY,

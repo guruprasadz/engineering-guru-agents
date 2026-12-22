@@ -28,3 +28,11 @@ def test_worker_handler_loader_resolves_callable(monkeypatch):
 def test_worker_handler_loader_rejects_invalid_import_path(specification):
     with pytest.raises(ValueError):
         _load_worker_handler(specification)
+
+
+def test_worker_cli_defaults_to_builtin_runtime(monkeypatch):
+    monkeypatch.delenv("EGA_WORKER_HANDLER", raising=False)
+    monkeypatch.delenv("EGA_PIPELINE_SERVICES_FACTORY", raising=False)
+    args = _parser().parse_args(["worker", "--once"])
+    assert args.handler is None
+    assert args.pipeline_services_factory is None

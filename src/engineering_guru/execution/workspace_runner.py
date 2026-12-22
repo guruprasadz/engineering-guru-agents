@@ -77,7 +77,8 @@ class WorkspaceExecutionAdapter:
         return target
 
     def apply_proposal(
-        self, workspace: WorkspaceHandle, proposal: ImplementationProposal
+        self, workspace: WorkspaceHandle, proposal: ImplementationProposal, *,
+        idempotent: bool = False,
     ) -> tuple[str, ...]:
         root = workspace.workspace_path.resolve(strict=True)
         if root.is_symlink() or not root.is_dir():
@@ -86,11 +87,21 @@ class WorkspaceExecutionAdapter:
         for change in proposal.changes:
             target = self._target(root, change.path)
             if change.kind == FileChangeKind.CREATE and target.exists():
+                if idempotent and target.is_file() and target.read_text(encoding="utf-8") == (change.content or ""):
+                    changed.append(change.path)
+                    continue
                 raise WorkspaceExecutionError(f"Create target already exists: {change.path}")
             if change.kind == FileChangeKind.UPDATE and not target.is_file():
                 raise WorkspaceExecutionError(f"Update target is not an existing file: {change.path}")
+            if (idempotent and change.kind == FileChangeKind.UPDATE
+                    and target.read_text(encoding="utf-8") == (change.content or "")):
+                changed.append(change.path)
+                continue
             if change.kind == FileChangeKind.DELETE:
                 if not target.is_file():
+                    if idempotent and not target.exists():
+                        changed.append(change.path)
+                        continue
                     raise WorkspaceExecutionError(f"Delete target is not an existing file: {change.path}")
                 target.unlink()
             else:
