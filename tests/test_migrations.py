@@ -12,7 +12,7 @@ def test_fresh_database_is_created_from_migrations():
     try:
         initialize_database(engine)
         inspector = inspect(engine)
-        assert {"projects", "tasks", "state_events", "workflow_events", "policy_approvals", "policy_decisions", "task_leases", "alembic_version"} <= set(
+        assert {"projects", "tasks", "state_events", "workflow_events", "policy_approvals", "policy_decisions", "task_leases", "repository_profiles", "alembic_version"} <= set(
             inspector.get_table_names()
         )
         with engine.connect() as connection:
