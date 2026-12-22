@@ -106,4 +106,4 @@ Check local runtime readiness:
     ega diagnostics
     ega diagnostics --require-docker
 
-The diagnostics command checks database connectivity and artifact-store write/read integrity. Docker is optional unless explicitly required.
+The diagnostics command checks database connectivity and artifact-store write/read integrity. With `--require-docker`, it also checks daemon reachability and, when `EGA_EXECUTION_IMAGE` is set, verifies that the configured digest-pinned image is already present locally. It never pulls or executes an image.
