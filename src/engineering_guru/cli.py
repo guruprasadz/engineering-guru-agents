@@ -20,6 +20,7 @@ from engineering_guru.persistence.database import (
     create_database_engine, create_session_factory, initialize_database,
 )
 from engineering_guru.repository.git import GitRepositoryReader, RepositoryInspectionError
+from engineering_guru.security.github_oauth import GitHubOAuthError
 from engineering_guru.workflow.worker import WorkerConfig, WorkerRuntime
 
 
@@ -36,16 +37,20 @@ def _parser() -> argparse.ArgumentParser:
     project_inspect = project_commands.add_parser("inspect", help="Inspect a registered repository")
     project_inspect.add_argument("project_id")
 
+    auth = commands.add_parser("auth", help="Authenticate a human operator with GitHub OAuth")
+    auth_commands = auth.add_subparsers(dest="auth_command", required=True)
+    auth_commands.add_parser("login", help="Sign in with GitHub OAuth")
+    auth_commands.add_parser("logout", help="Remove the stored GitHub OAuth session")
+    auth_commands.add_parser("whoami", help="Verify the current GitHub identity")
+
     policy = commands.add_parser("policy", help="Manage explicit policy approvals")
     policy_commands = policy.add_subparsers(dest="policy_command", required=True)
     approval_request = policy_commands.add_parser("approval-request", help="Request approval for PR delivery")
     approval_request.add_argument("--task-id", required=True)
-    approval_request.add_argument("--requested-by", required=True)
     approval_request.add_argument("--reason", required=True)
     approval_decide = policy_commands.add_parser("approval-decide", help="Approve or reject a policy request")
     approval_decide.add_argument("--approval-id", required=True)
     approval_decide.add_argument("--decision", choices=["approve", "reject"], required=True)
-    approval_decide.add_argument("--decided-by", required=True)
     approval_decide.add_argument("--reason", required=True)
 
     diagnostics = commands.add_parser("diagnostics", help="Check local runtime dependencies")
@@ -117,6 +122,17 @@ def main() -> None:
     try:
         initialize_database(engine)
         factory = create_session_factory(engine)
+        if args.command == "auth":
+            from engineering_guru.security.github_oauth import login, logout, current_identity
+            if args.auth_command == "login":
+                result = login()
+            elif args.auth_command == "logout":
+                logout()
+                result = {"status": "logged_out"}
+            else:
+                result = current_identity()
+            print(json.dumps(result, indent=2))
+            return
         if args.command == "worker":
             config_values = {
                 "lease_ttl": timedelta(seconds=args.lease_ttl),
@@ -153,6 +169,8 @@ def main() -> None:
                 runtime.run_forever()
             return
         if args.command == "policy":
+            from engineering_guru.security.github_oauth import current_identity
+            identity = current_identity()
             from urllib.parse import urlsplit
             from engineering_guru.policy.engine import PolicyEngine
             from engineering_guru.policy.models import Capability
@@ -169,13 +187,13 @@ def main() -> None:
                     result = policy_engine.request_approval(
                         session, task.id, Capability.PULL_REQUEST_DELIVERY,
                         f"{repository}:task/{task.id}:pull-request",
-                        requested_by=args.requested_by, reason=args.reason,
+                        requested_by=identity["login"], reason=args.reason,
                         idempotency_key=f"pull-request-delivery:{task.id}",
                     )
                 else:
                     result = policy_engine.decide_approval(
                         session, args.approval_id, approved=args.decision == "approve",
-                        decided_by=args.decided_by, reason=args.reason,
+                        decided_by=identity["login"], reason=args.reason,
                     )
             print(json.dumps(_serialize(result), indent=2))
             return
@@ -215,7 +233,7 @@ def main() -> None:
             else:
                 raise RuntimeError("Unsupported command.")
         print(json.dumps(_serialize(result), indent=2))
-    except (EngineeringGuruError, RepositoryInspectionError, ValueError) as exc:
+    except (EngineeringGuruError, RepositoryInspectionError, GitHubOAuthError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     finally:
