@@ -43,7 +43,7 @@ class Answer(BaseModel):
     answer: str
 
 
-def setup_gateway(provider, max_attempts=2):
+def setup_gateway(provider, max_attempts=2, *, input_cost=0.0, output_cost=0.0):
     registry = ModelProviderRegistry()
     registry.register_model(ModelDescriptor(
         provider_id="fake",
@@ -56,8 +56,8 @@ def setup_gateway(provider, max_attempts=2):
         ),
         quality_score=0.8,
         benchmark_id="fixture-v1",
-        input_cost_per_million_tokens=0.0,
-        output_cost_per_million_tokens=0.0,
+        input_cost_per_million_tokens=input_cost,
+        output_cost_per_million_tokens=output_cost,
         typical_latency_ms=100,
     ))
     registry.register_provider(provider)
@@ -113,3 +113,40 @@ def test_structured_response_validation():
         ModelGateway.validate_structured_response(
             ModelResponse(content='{"unexpected":true}'), Answer
         )
+
+
+def test_gateway_rejects_input_budget_before_provider_call():
+    provider = FakeProvider()
+    gateway = setup_gateway(provider)
+    bounded = request().model_copy(update={"max_input_tokens": 1})
+    with pytest.raises(ValueError, match="max_input_tokens"):
+        gateway.invoke(bounded)
+    assert provider.calls == 0
+
+
+def test_gateway_rejects_context_window_overflow_before_provider_call():
+    provider = FakeProvider()
+    gateway = setup_gateway(provider)
+    oversized = request().model_copy(update={
+        "messages": (ModelMessage(role=MessageRole.USER, content="x" * 30_000),)
+    })
+    with pytest.raises(ValueError, match="context window"):
+        gateway.invoke(oversized)
+    assert provider.calls == 0
+
+
+def test_gateway_rejects_estimated_cost_over_budget_before_provider_call():
+    provider = FakeProvider()
+    gateway = setup_gateway(provider, input_cost=1000.0, output_cost=1000.0)
+    bounded = request().model_copy(update={"max_cost_usd": 0.001})
+    with pytest.raises(ValueError, match="max_cost_usd"):
+        gateway.invoke(bounded)
+    assert provider.calls == 0
+
+
+def test_gateway_records_cost_from_provider_reported_usage():
+    gateway = setup_gateway(FakeProvider(), input_cost=2.0, output_cost=4.0)
+    response, record = gateway.invoke(request())
+    assert response.usage.estimated_cost == pytest.approx((10 * 2 + 2 * 4) / 1_000_000)
+    assert record.usage.estimated_cost == response.usage.estimated_cost
+    assert record.budget_exceeded is False
