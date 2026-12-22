@@ -94,6 +94,12 @@ def initialize_database(engine: Engine) -> None:
                     "database before applying migrations."
                 )
             has_leases = "task_leases" in existing_tables
+            has_profiles = "repository_profiles" in existing_tables
+            if has_profiles and not has_leases:
+                raise RuntimeError(
+                    "Database contains repository profiles without their prerequisite schema; "
+                    "back up and inspect the database before applying migrations."
+                )
             if has_leases and not (has_event_sequence and present_policy_tables == policy_tables):
                 raise RuntimeError(
                     "Database contains a task lease table without its prerequisite schema; "
@@ -103,7 +109,9 @@ def initialize_database(engine: Engine) -> None:
             # Infer the highest complete migration represented by an unversioned schema.
             # Older releases could create tables with metadata.create_all(), so blindly
             # stamping such a database at head would silently skip newly introduced tables.
-            if has_leases:
+            if has_profiles:
+                baseline_revision = "0005_repository_profiles"
+            elif has_leases:
                 baseline_revision = "0004_task_leases"
             elif present_policy_tables == policy_tables:
                 baseline_revision = "0003_policy_approvals"
