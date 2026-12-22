@@ -83,7 +83,7 @@ def _optional(name: str, env: Any = None) -> str | None:
     """Read an optional single-line credential without making non-delivery stages depend on it."""
     source = os.environ if env is None else env
     value = source.get(name, "").strip()
-    if any(character in value for character in "\\r\\n\\0"):
+    if any(character in value for character in "\r\n\0"):
         raise ValueError(f"Invalid control character in {name}.")
     return value or None
 
