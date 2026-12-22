@@ -234,7 +234,12 @@ class DefaultRuntime:
             project = get_project(session, task.project_id)
         repository = _repository_name(project.repository_url)
         read_token = self.env.get("EGA_GITHUB_READ_TOKEN") or None
-        profile = self.reader.inspect(project.repository_url, access_token=read_token)
+        if read_token:
+            profile = self.reader.inspect(project.repository_url, access_token=read_token)
+        else:
+            # Preserve compatibility with injected repository readers that implement
+            # the original public-repository inspect(url) contract.
+            profile = self.reader.inspect(project.repository_url)
         destination = self.repository_cache / task.project_id
         if not destination.exists():
             _git([
