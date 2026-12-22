@@ -86,6 +86,7 @@ def test_unversioned_phase_fifteen_schema_applies_new_lease_migration():
     try:
         initialize_database(engine)
         with engine.begin() as connection:
+            connection.exec_driver_sql("DROP TABLE repository_profiles")
             connection.exec_driver_sql("DROP TABLE task_leases")
             connection.exec_driver_sql("DROP TABLE alembic_version")
         initialize_database(engine)
@@ -103,6 +104,7 @@ def test_unversioned_phase_eleven_schema_applies_later_migrations():
     try:
         initialize_database(engine)
         with engine.begin() as connection:
+            connection.exec_driver_sql("DROP TABLE repository_profiles")
             connection.exec_driver_sql("DROP TABLE task_leases")
             connection.exec_driver_sql("DROP TABLE policy_decisions")
             connection.exec_driver_sql("DROP TABLE policy_approvals")
