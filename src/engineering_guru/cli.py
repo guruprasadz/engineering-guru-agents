@@ -36,6 +36,12 @@ def _parser() -> argparse.ArgumentParser:
     project_inspect = project_commands.add_parser("inspect", help="Inspect a registered repository")
     project_inspect.add_argument("project_id")
 
+    auth = commands.add_parser("auth", help="Authenticate a human operator with GitHub OAuth")
+    auth_commands = auth.add_subparsers(dest="auth_command", required=True)
+    auth_commands.add_parser("login", help="Sign in with GitHub OAuth")
+    auth_commands.add_parser("logout", help="Remove the stored GitHub OAuth session")
+    auth_commands.add_parser("whoami", help="Verify the current GitHub identity")
+
     policy = commands.add_parser("policy", help="Manage explicit policy approvals")
     policy_commands = policy.add_subparsers(dest="policy_command", required=True)
     approval_request = policy_commands.add_parser("approval-request", help="Request approval for PR delivery")
@@ -169,13 +175,13 @@ def main() -> None:
                     result = policy_engine.request_approval(
                         session, task.id, Capability.PULL_REQUEST_DELIVERY,
                         f"{repository}:task/{task.id}:pull-request",
-                        requested_by=args.requested_by, reason=args.reason,
+                        requested_by=identity["login"], reason=args.reason,
                         idempotency_key=f"pull-request-delivery:{task.id}",
                     )
                 else:
                     result = policy_engine.decide_approval(
                         session, args.approval_id, approved=args.decision == "approve",
-                        decided_by=args.decided_by, reason=args.reason,
+                        decided_by=identity["login"], reason=args.reason,
                     )
             print(json.dumps(_serialize(result), indent=2))
             return
