@@ -39,6 +39,7 @@ A model-agnostic, autonomous software engineering platform that understands repo
 - [Phase 26 generic default runtime and provider bootstrap](docs/implementation/phase-26-generic-default-runtime.md)\n- [Phase 27 GitHub OAuth operator identity](docs/implementation/phase-27-github-oauth-operator-identity.md)
 - [Phase 28 private GitHub repository access](docs/implementation/phase-28-private-github-repositories.md)
 - [Phase 29 versioned repository profiles](docs/implementation/phase-29-versioned-repository-profiles.md)
+- [OpenAI first-run guide](docs/guides/openai-first-run.md)
 
 ### Architecture decision records
 - [ADR-001: Python modular monolith](docs/decisions/ADR-001-application-architecture.md)
@@ -51,6 +52,10 @@ A model-agnostic, autonomous software engineering platform that understands repo
 ## Getting started
 
 Requirements: Python 3.11 or newer.
+
+For a complete, copy-and-run setup using an actual OpenAI API key, Docker execution,
+repository registration, task-state progression, and the first worker run, follow the
+[OpenAI first-run guide](docs/guides/openai-first-run.md).
 
     python -m venv .venv
     source .venv/bin/activate
@@ -88,9 +93,9 @@ the built-in generic worker can process it without a repository-specific factory
 
     ega worker
 
-The default worker requires the provider metadata, digest-pinned execution
-image, operator-approved verification command allowlist, and GitHub credential
-described in [the Phase 26 runtime guide](docs/implementation/phase-26-generic-default-runtime.md).
+The default worker requires provider metadata, a digest-pinned execution image,
+and an operator-approved verification command allowlist. A GitHub delivery token
+is optional until a separately approved pull request is ready to be created.
 Pull-request delivery remains blocked until a separate task-bound policy
 approval is requested and approved by a different operator.
 

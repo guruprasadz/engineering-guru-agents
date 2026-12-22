@@ -79,6 +79,15 @@ def _required(name: str, env: Any = None) -> str:
     return value
 
 
+def _optional(name: str, env: Any = None) -> str | None:
+    """Read an optional single-line credential without making non-delivery stages depend on it."""
+    source = os.environ if env is None else env
+    value = source.get(name, "").strip()
+    if any(character in value for character in "\r\n\0"):
+        raise ValueError(f"Invalid control character in {name}.")
+    return value or None
+
+
 def _git(
     args: list[str], *, cwd: Path | None = None, timeout: int = 120,
     repository_url: str | None = None, access_token: str | None = None,
@@ -159,7 +168,7 @@ class DefaultRuntime:
         self.verifier = None
         self.review_agent = None
         self.policy = PolicyEngine()
-        self.github_token = _required("GITHUB_TOKEN", self.env)
+        self.github_token = _optional("GITHUB_TOKEN", self.env)
         self.actor = self.env.get("EGA_POLICY_ACTOR", "engineering-guru-worker").strip()
         self.base_branch = self.env.get("EGA_GITHUB_BASE_BRANCH", "main").strip()
         if not self.actor:
@@ -479,6 +488,10 @@ class DefaultRuntime:
             workspace = WorkspaceHandle.model_validate(implementation["workspace"])
             repository = implementation["repository"]
             guard.assert_owned()
+            if not self.github_token:
+                raise ValueError(
+                    "GITHUB_TOKEN is required only when approved pull-request delivery begins."
+                )
             client = self.github_client_factory(self.github_token)
             service = GitHubDeliveryService(
                 client, self.policy, pusher=self.git_pusher, lease_guard=guard,
