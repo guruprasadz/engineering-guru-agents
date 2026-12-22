@@ -235,7 +235,7 @@ class WorkspaceManager:
         if len(diff) > self.max_diff_bytes:
             raise WorkspaceError("Workspace diff exceeds the configured checkpoint limit.")
         untracked_raw = self._run_git(workspace, ["ls-files", "--others", "--exclude-standard", "-z"])
-        untracked = tuple(sorted(path.decode("utf-8", errors="strict") for path in untracked_raw.split(b"\\0") if path))
+        untracked = tuple(sorted(path.decode("utf-8", errors="strict") for path in untracked_raw.split(b"\0") if path))
         archive_buffer = io.BytesIO()
         archive_size = 0
         with tarfile.open(fileobj=archive_buffer, mode="w:gz") as archive:
