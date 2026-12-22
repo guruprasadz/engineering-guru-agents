@@ -30,7 +30,7 @@ def test_github_delivery_token_is_optional_for_agent_execution():
     assert _optional("GITHUB_TOKEN", {"GITHUB_TOKEN": " delivery-token "}) == "delivery-token"
 
 
-@pytest.mark.parametrize("value", ["bad\\nvalue", "bad\\rvalue", "bad\\0value"])
+@pytest.mark.parametrize("value", ["bad\nvalue", "bad\rvalue", "bad\0value"])
 def test_optional_credential_rejects_control_characters(value):
     with pytest.raises(ValueError, match="GITHUB_TOKEN"):
         _optional("GITHUB_TOKEN", {"GITHUB_TOKEN": value})
