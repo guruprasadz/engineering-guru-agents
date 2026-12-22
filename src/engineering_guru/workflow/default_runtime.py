@@ -6,6 +6,7 @@ policy-governed GitHub PR delivery. It never loads code from a customer reposito
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import subprocess
@@ -77,7 +78,10 @@ def _required(name: str, env: Any = None) -> str:
     return value
 
 
-def _git(args: list[str], *, cwd: Path | None = None, timeout: int = 120) -> str:
+def _git(
+    args: list[str], *, cwd: Path | None = None, timeout: int = 120,
+    repository_url: str | None = None, access_token: str | None = None,
+) -> str:
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": os.environ.get("HOME", "/tmp"),
@@ -88,6 +92,19 @@ def _git(args: list[str], *, cwd: Path | None = None, timeout: int = 120) -> str
         "GIT_OPTIONAL_LOCKS": "0",
         "LANG": "C.UTF-8",
     }
+    if access_token:
+        from urllib.parse import urlsplit
+
+        if repository_url is None or urlsplit(repository_url).hostname != "github.com":
+            raise ValueError("A GitHub read token can only be used with github.com repositories.")
+        if any(ord(character) < 32 or ord(character) == 127 for character in access_token):
+            raise ValueError("Repository access token contains invalid characters.")
+        encoded = base64.b64encode(f"x-access-token:{access_token}".encode()).decode("ascii")
+        env.update({
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+            "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {encoded}",
+        })
     try:
         result = subprocess.run(
             ["git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=never", *args],
@@ -216,13 +233,19 @@ class DefaultRuntime:
         with self.sessions() as session:
             project = get_project(session, task.project_id)
         repository = _repository_name(project.repository_url)
-        profile = self.reader.inspect(project.repository_url)
+        read_token = self.env.get("EGA_GITHUB_READ_TOKEN") or None
+        if read_token:
+            profile = self.reader.inspect(project.repository_url, access_token=read_token)
+        else:
+            # Preserve compatibility with injected repository readers that implement
+            # the original public-repository inspect(url) contract.
+            profile = self.reader.inspect(project.repository_url)
         destination = self.repository_cache / task.project_id
         if not destination.exists():
             _git([
                 "clone", "--depth", "1", "--single-branch",
                 "--no-tags", "--", project.repository_url, str(destination),
-            ])
+            ], repository_url=project.repository_url, access_token=read_token)
         if destination.is_symlink() or not destination.is_dir():
             raise RuntimeError("Cached repository path is not a safe directory.")
         origin = _git(["remote", "get-url", "origin"], cwd=destination)
@@ -230,7 +253,10 @@ class DefaultRuntime:
             raise RuntimeError("Cached repository origin does not match the registered project.")
         current = _git(["rev-parse", "HEAD"], cwd=destination)
         if current != profile.commit_sha:
-            _git(["fetch", "--depth", "1", "origin", profile.commit_sha], cwd=destination)
+            _git(
+                ["fetch", "--depth", "1", "origin", profile.commit_sha],
+                cwd=destination, repository_url=project.repository_url, access_token=read_token,
+            )
         object_type = _git(["cat-file", "-t", profile.commit_sha], cwd=destination)
         if object_type != "commit":
             raise RuntimeError("Pinned repository profile does not resolve to a commit object.")

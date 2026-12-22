@@ -1,3 +1,4 @@
+import base64
 import json
 
 import pytest
@@ -80,3 +81,27 @@ def test_git_reader_rejects_unsafe_or_unsupported_urls(url):
 def test_git_reader_rejects_control_characters():
     with pytest.raises(RepositoryInspectionError):
         GitRepositoryReader._validate_url("https://github.com/owner/repo.git\n")
+
+
+def test_github_read_token_is_passed_only_through_child_environment(tmp_path):
+    env = GitRepositoryReader._authenticated_environment(
+        tmp_path, "https://github.com/acme/private-repo.git", "ghp-example-token"
+    )
+    assert env["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraheader"
+    header = env["GIT_CONFIG_VALUE_0"]
+    encoded = header.removeprefix("AUTHORIZATION: basic ")
+    assert base64.b64decode(encoded).decode() == "x-access-token:ghp-example-token"
+
+
+def test_github_read_token_is_rejected_for_other_hosts(tmp_path):
+    with pytest.raises(RepositoryInspectionError):
+        GitRepositoryReader._authenticated_environment(
+            tmp_path, "https://gitlab.com/acme/private-repo.git", "token"
+        )
+
+
+def test_github_read_token_rejects_control_characters(tmp_path):
+    with pytest.raises(RepositoryInspectionError):
+        GitRepositoryReader._authenticated_environment(
+            tmp_path, "https://github.com/acme/private-repo.git", "token\nvalue"
+        )

@@ -210,14 +210,18 @@ def main() -> None:
             return
         with factory() as session:
             if args.command == "project" and args.project_command == "create":
-                profile = GitRepositoryReader().inspect(args.repository)
+                profile = GitRepositoryReader().inspect(
+                    args.repository, access_token=os.environ.get("EGA_GITHUB_READ_TOKEN") or None,
+                )
                 project = create_project(session, args.name, args.repository)
                 result = {"project": project, "profile": profile}
             elif args.command == "project" and args.project_command == "list":
                 result = list_projects(session)
             elif args.command == "project" and args.project_command == "inspect":
                 project = get_project(session, args.project_id)
-                result = GitRepositoryReader().inspect(project.repository_url)
+                result = GitRepositoryReader().inspect(
+                    project.repository_url, access_token=os.environ.get("EGA_GITHUB_READ_TOKEN") or None,
+                )
             elif args.command == "task" and args.task_command == "create":
                 result = create_task(session, args.project_id, args.objective)
             elif args.command == "task" and args.task_command == "show":

@@ -37,6 +37,7 @@ A model-agnostic, autonomous software engineering platform that understands repo
 - [Phase 21 workspace execution integration](docs/implementation/phase-21-workspace-execution-integration.md)
 - [Phases 22–25 review, delivery, integration testing, and operations](docs/implementation/phases-22-25-production-readiness.md)
 - [Phase 26 generic default runtime and provider bootstrap](docs/implementation/phase-26-generic-default-runtime.md)\n- [Phase 27 GitHub OAuth operator identity](docs/implementation/phase-27-github-oauth-operator-identity.md)
+- [Phase 28 private GitHub repository access](docs/implementation/phase-28-private-github-repositories.md)
 
 ### Architecture decision records
 - [ADR-001: Python modular monolith](docs/decisions/ADR-001-application-architecture.md)
