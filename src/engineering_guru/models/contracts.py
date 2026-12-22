@@ -80,6 +80,8 @@ class ModelRequest(BaseModel):
     messages: tuple[ModelMessage, ...] = Field(min_length=1)
     requirements: ModelRequirements
     max_output_tokens: int = Field(default=2048, gt=0)
+    max_input_tokens: int | None = Field(default=None, gt=0)
+    max_cost_usd: float | None = Field(default=None, gt=0)
     temperature: float = Field(default=0.0, ge=0, le=2)
     response_schema_name: str | None = None
     metadata: dict[str, str] = Field(default_factory=dict)
@@ -140,6 +142,7 @@ class ModelRunRecord(BaseModel):
     attempt_count: int = Field(ge=1)
     duration_ms: int = Field(ge=0)
     succeeded: bool
+    budget_exceeded: bool = False
     error_code: str | None = None
 
 
