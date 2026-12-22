@@ -8,6 +8,8 @@ on durable host storage; Docker containers are disposable and can be recreated.
 from __future__ import annotations
 
 import json
+import io
+import tarfile
 import os
 import re
 import subprocess
@@ -49,6 +51,7 @@ class WorkspaceCheckpoint(BaseModel):
     head_commit: str = Field(pattern=r"^[0-9a-f]{40}$")
     dirty_diff: ArtifactRef
     untracked_paths: tuple[str, ...]
+    untracked_archive: ArtifactRef | None = None
     environment_id: str | None = None
     environment_image: str | None = None
     created_at: datetime
@@ -174,7 +177,40 @@ class WorkspaceManager:
         if common != expected_common:
             raise WorkspaceError("Worktree is no longer attached to the expected repository.")
         self.artifact_store.get(checkpoint.dirty_diff)
+        if checkpoint.untracked_archive is not None:
+            self._restore_untracked(workspace, checkpoint)
         return checkpoint
+
+    def _restore_untracked(self, workspace: Path, checkpoint: WorkspaceCheckpoint) -> None:
+        """Restore only missing regular files from the checkpoint's bounded archive."""
+        payload = self.artifact_store.get(checkpoint.untracked_archive)
+        restored: set[str] = set()
+        try:
+            with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
+                for member in archive.getmembers():
+                    relative = Path(member.name)
+                    if (relative.is_absolute() or not relative.parts
+                            or any(part in {"", ".", ".."} for part in relative.parts)
+                            or not member.isfile() or member.issym() or member.islnk()):
+                        raise WorkspaceError("Untracked-file checkpoint contains an unsafe archive entry.")
+                    name = relative.as_posix()
+                    if name not in checkpoint.untracked_paths or name in restored:
+                        raise WorkspaceError("Untracked-file checkpoint does not match its manifest.")
+                    destination = workspace / relative
+                    parent = destination.parent.resolve()
+                    if parent != workspace and workspace not in parent.parents:
+                        raise WorkspaceError("Untracked-file restore path escapes the worktree.")
+                    if destination.exists() or destination.is_symlink():
+                        continue
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    source = archive.extractfile(member)
+                    if source is None:
+                        raise WorkspaceError("Untracked-file checkpoint entry cannot be read.")
+                    with source, destination.open("xb") as output:
+                        output.write(source.read(self.max_diff_bytes + 1))
+                    restored.add(name)
+        except (tarfile.TarError, OSError) as exc:
+            raise WorkspaceError("Untracked-file checkpoint archive is unreadable.") from exc
 
     def checkpoint(
         self,
@@ -205,7 +241,7 @@ class WorkspaceManager:
         checkpoint = WorkspaceCheckpoint(
             task_id=task_id, repository_path=str(repository), workspace_path=str(workspace),
             branch=branch, head_commit=head, dirty_diff=diff_ref,
-            untracked_paths=untracked, environment_id=environment_id,
+            untracked_paths=untracked, untracked_archive=archive_ref, environment_id=environment_id,
             environment_image=environment_image, created_at=datetime.now(timezone.utc),
         )
         self._assert_lease(task_id)
@@ -217,6 +253,11 @@ class WorkspaceManager:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary_name, manifest_path)
+            directory_fd = os.open(self.checkpoint_root, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
         finally:
             try:
                 os.unlink(temporary_name)
