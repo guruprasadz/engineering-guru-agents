@@ -38,6 +38,7 @@ A model-agnostic, autonomous software engineering platform that understands repo
 - [Phases 22–25 review, delivery, integration testing, and operations](docs/implementation/phases-22-25-production-readiness.md)
 - [Phase 26 generic default runtime and provider bootstrap](docs/implementation/phase-26-generic-default-runtime.md)\n- [Phase 27 GitHub OAuth operator identity](docs/implementation/phase-27-github-oauth-operator-identity.md)
 - [Phase 28 private GitHub repository access](docs/implementation/phase-28-private-github-repositories.md)
+- [Phase 29 versioned repository profiles](docs/implementation/phase-29-versioned-repository-profiles.md)
 
 ### Architecture decision records
 - [ADR-001: Python modular monolith](docs/decisions/ADR-001-application-architecture.md)
@@ -69,6 +70,8 @@ scripts. Inspect or refresh the profile later with:
 
 
     ega project inspect PROJECT_ID
+    ega project profile PROJECT_ID
+    ega project profile-history PROJECT_ID
 
 Inspection is read-only. It pins the profile to a Git commit and does not run repository scripts, builds, tests, or package hooks. The first version supports public HTTPS repositories hosted on GitHub, GitLab, and Bitbucket.
 
