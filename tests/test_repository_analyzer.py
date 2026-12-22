@@ -103,5 +103,5 @@ def test_github_read_token_is_rejected_for_other_hosts(tmp_path):
 def test_github_read_token_rejects_control_characters(tmp_path):
     with pytest.raises(RepositoryInspectionError):
         GitRepositoryReader._authenticated_environment(
-            tmp_path, "https://github.com/acme/private-repo.git", "token\\nvalue"
+            tmp_path, "https://github.com/acme/private-repo.git", "token\nvalue"
         )
