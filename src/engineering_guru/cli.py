@@ -46,12 +46,10 @@ def _parser() -> argparse.ArgumentParser:
     policy_commands = policy.add_subparsers(dest="policy_command", required=True)
     approval_request = policy_commands.add_parser("approval-request", help="Request approval for PR delivery")
     approval_request.add_argument("--task-id", required=True)
-    approval_request.add_argument("--requested-by", required=True)
     approval_request.add_argument("--reason", required=True)
     approval_decide = policy_commands.add_parser("approval-decide", help="Approve or reject a policy request")
     approval_decide.add_argument("--approval-id", required=True)
     approval_decide.add_argument("--decision", choices=["approve", "reject"], required=True)
-    approval_decide.add_argument("--decided-by", required=True)
     approval_decide.add_argument("--reason", required=True)
 
     diagnostics = commands.add_parser("diagnostics", help="Check local runtime dependencies")
@@ -123,6 +121,17 @@ def main() -> None:
     try:
         initialize_database(engine)
         factory = create_session_factory(engine)
+        if args.command == "auth":
+            from engineering_guru.security.github_oauth import login, logout, current_identity
+            if args.auth_command == "login":
+                result = login()
+            elif args.auth_command == "logout":
+                logout()
+                result = {"status": "logged_out"}
+            else:
+                result = current_identity()
+            print(json.dumps(result, indent=2))
+            return
         if args.command == "worker":
             config_values = {
                 "lease_ttl": timedelta(seconds=args.lease_ttl),
@@ -159,6 +168,8 @@ def main() -> None:
                 runtime.run_forever()
             return
         if args.command == "policy":
+            from engineering_guru.security.github_oauth import current_identity
+            identity = current_identity()
             from urllib.parse import urlsplit
             from engineering_guru.policy.engine import PolicyEngine
             from engineering_guru.policy.models import Capability
