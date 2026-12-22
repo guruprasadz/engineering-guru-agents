@@ -12,12 +12,12 @@ def test_fresh_database_is_created_from_migrations():
     try:
         initialize_database(engine)
         inspector = inspect(engine)
-        assert {"projects", "tasks", "state_events", "workflow_events", "policy_approvals", "policy_decisions", "task_leases", "alembic_version"} <= set(
+        assert {"projects", "tasks", "state_events", "workflow_events", "policy_approvals", "policy_decisions", "task_leases", "repository_profiles", "alembic_version"} <= set(
             inspector.get_table_names()
         )
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert revision == "0004_task_leases"
+        assert revision == "0005_repository_profiles"
     finally:
         engine.dispose()
 
@@ -29,7 +29,7 @@ def test_current_metadata_schema_is_adopted_without_recreation():
         initialize_database(engine)
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert revision == "0004_task_leases"
+        assert revision == "0005_repository_profiles"
     finally:
         engine.dispose()
 
@@ -75,7 +75,7 @@ def test_legacy_phase_three_schema_is_upgraded_from_baseline():
         }
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert revision == "0004_task_leases"
+        assert revision == "0005_repository_profiles"
     finally:
         engine.dispose()
 
@@ -86,6 +86,7 @@ def test_unversioned_phase_fifteen_schema_applies_new_lease_migration():
     try:
         initialize_database(engine)
         with engine.begin() as connection:
+            connection.exec_driver_sql("DROP TABLE repository_profiles")
             connection.exec_driver_sql("DROP TABLE task_leases")
             connection.exec_driver_sql("DROP TABLE alembic_version")
         initialize_database(engine)
@@ -93,7 +94,7 @@ def test_unversioned_phase_fifteen_schema_applies_new_lease_migration():
         assert "task_leases" in inspector.get_table_names()
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert revision == "0004_task_leases"
+        assert revision == "0005_repository_profiles"
     finally:
         engine.dispose()
 
@@ -103,6 +104,7 @@ def test_unversioned_phase_eleven_schema_applies_later_migrations():
     try:
         initialize_database(engine)
         with engine.begin() as connection:
+            connection.exec_driver_sql("DROP TABLE repository_profiles")
             connection.exec_driver_sql("DROP TABLE task_leases")
             connection.exec_driver_sql("DROP TABLE policy_decisions")
             connection.exec_driver_sql("DROP TABLE policy_approvals")
@@ -114,6 +116,6 @@ def test_unversioned_phase_eleven_schema_applies_later_migrations():
         )
         with engine.connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert revision == "0004_task_leases"
+        assert revision == "0005_repository_profiles"
     finally:
         engine.dispose()

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from engineering_guru.application.services import (
     create_project, create_task, get_project, get_task, list_projects, transition_task,
+    save_repository_profile, get_repository_profile, list_repository_profiles,
 )
 from engineering_guru.domain.errors import EngineeringGuruError
 from engineering_guru.domain.models import StateTransition, TaskState
@@ -36,6 +37,11 @@ def _parser() -> argparse.ArgumentParser:
     project_commands.add_parser("list", help="List registered projects")
     project_inspect = project_commands.add_parser("inspect", help="Inspect a registered repository")
     project_inspect.add_argument("project_id")
+    project_history = project_commands.add_parser("profile-history", help="List pinned repository profile versions")
+    project_history.add_argument("project_id")
+    project_profile = project_commands.add_parser("profile", help="Read a stored repository profile")
+    project_profile.add_argument("project_id")
+    project_profile.add_argument("--commit")
 
     auth = commands.add_parser("auth", help="Authenticate a human operator with GitHub OAuth")
     auth_commands = auth.add_subparsers(dest="auth_command", required=True)
@@ -214,14 +220,21 @@ def main() -> None:
                     args.repository, access_token=os.environ.get("EGA_GITHUB_READ_TOKEN") or None,
                 )
                 project = create_project(session, args.name, args.repository)
-                result = {"project": project, "profile": profile}
+                stored = save_repository_profile(session, project.id, profile)
+                result = {"project": project, "profile": profile, "profile_version_id": stored.id}
             elif args.command == "project" and args.project_command == "list":
                 result = list_projects(session)
             elif args.command == "project" and args.project_command == "inspect":
                 project = get_project(session, args.project_id)
-                result = GitRepositoryReader().inspect(
+                profile = GitRepositoryReader().inspect(
                     project.repository_url, access_token=os.environ.get("EGA_GITHUB_READ_TOKEN") or None,
                 )
+                stored = save_repository_profile(session, project.id, profile)
+                result = {"profile": profile, "profile_version_id": stored.id, "created_at": stored.created_at}
+            elif args.command == "project" and args.project_command == "profile-history":
+                result = list_repository_profiles(session, args.project_id)
+            elif args.command == "project" and args.project_command == "profile":
+                result = get_repository_profile(session, args.project_id, args.commit)
             elif args.command == "task" and args.task_command == "create":
                 result = create_task(session, args.project_id, args.objective)
             elif args.command == "task" and args.task_command == "show":
