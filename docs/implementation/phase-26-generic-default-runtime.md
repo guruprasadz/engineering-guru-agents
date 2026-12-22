@@ -34,7 +34,7 @@ It also requires:
 |---|---|
 | `EGA_EXECUTION_IMAGE` | Operator-approved Docker image pinned by `@sha256:` digest. |
 | `EGA_VERIFICATION_COMMANDS` | JSON array of argv arrays. These are the only commands the worker executes. |
-| `GITHUB_TOKEN` | Separate GitHub token used only for branch push and pull-request creation. |
+| `GITHUB_TOKEN` | Optional until approved branch push and pull-request creation begins. |
 | `EGA_GITHUB_BASE_BRANCH` | Target branch for pull requests. Defaults to `main`. |
 | `EGA_REPOSITORY_DATA_CLASSIFICATION` | Classification sent to the model router. Defaults to `internal`. |
 | `EGA_POLICY_ACTOR` | Worker identity used for policy authorization. Defaults to `engineering-guru-worker`. |
@@ -111,11 +111,9 @@ capability, and resource before pushing a branch and opening a pull request.
 Approval to create a pull request does not authorize merging. The runtime does
 not automatically merge pull requests.
 
-**Identity limitation:** the current CLI records the operator identities supplied
-through `--requested-by` and `--decided-by`; it does not authenticate those
-identities. Restrict access to the control-plane host and CLI to trusted
-operators. An authenticated SSO/identity-provider integration is required
-before exposing approval operations to multiple remote users.
+**Operator identity:** approval commands require a verified GitHub OAuth session.
+The authenticated GitHub login is checked against `EGA_GITHUB_ALLOWED_OPERATORS`.
+See the Phase 27 operator-identity guide for setup and limitations.
 
 ## Runtime behavior and security boundaries
 
