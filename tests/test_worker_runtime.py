@@ -170,7 +170,7 @@ def test_worker_renews_lease_during_long_handler(database):
     observed = []
 
     def handler(task, guard):
-        time.sleep(0.18)
+        time.sleep(1.1)
         guard.assert_owned()
         observed.append(task.id)
 
@@ -178,8 +178,8 @@ def test_worker_renews_lease_during_long_handler(database):
         factory, handler,
         WorkerConfig(
             worker_id="worker-heartbeat",
-            lease_ttl=timedelta(milliseconds=100),
-            heartbeat_interval=timedelta(milliseconds=25),
+            lease_ttl=timedelta(milliseconds=500),
+            heartbeat_interval=timedelta(milliseconds=50),
             max_concurrency=1,
         ),
     )
